@@ -320,7 +320,7 @@ const save=k=>setDoc(doc(db,'users',U.uid,'subjects',k),sd(k)).catch(e=>toast('�
 // Some models copy the template of the prompt and answer "<front: …>" / "<back: …>": strip those brackets and labels. Thai/Lao letters mean the model drifted into the wrong language.
 const unang=x=>{let t=String(x??'').trim(),had=false;t=t.replace(/^<\s*(?:front|back|question|option|answer|why|explanation|term)\s*[:：]\s*/i,()=>(had=true,''));t=t.replace(/^<([^<>]*)>$/,'$1');if(had)t=t.replace(/>\s*$/,'');return t.trim()};
 const wrongLang=x=>/[\u0E00-\u0EFF]/.test(String(x||''));
-const noTH=x=>String(x??'').replace(/[\u0E00-\u0EFF]+/g,'');const MAXIMG=5; // Thai/Lao letters never belong in this app: models sometimes slip into them when they read Khmer; MAXIMG = photos per AI message and per homework task
+const noTH=x=>String(x??'').replace(/[\u0E00-\u0EFF]+/g,'');const MAXIMG=3; // Thai/Lao letters never belong in this app: models sometimes slip into them when they read Khmer; MAXIMG = photos per AI message (the free vision model on Groq takes 3)
 const txtRef=(k,id)=>doc(db,'users',U.uid,'subjects',k,'texts',id);
 
 // IndexedDB for local files
@@ -657,7 +657,7 @@ async function scanPages(p,need,T,P,SK,sig,st,upd){
         if(sig.aborted||st.stop)return;
         const t=Q[qi++];if(!t)return;
         const s=PG[t.n],r0=RLN;active++;
-        try{s.tiles=s.tiles||tilesOf(s);const tiles=await s.tiles;if(sig.aborted)return;const v=await scanTile(tiles[t.i],sig,s.mt,0,wi,(w,ms)=>{const k=String(w).split(' · ')[0],b=st.by[k]||(st.by[k]={n:0,ms:0});b.n++;b.ms+=ms});s.outs[t.i]=v;if(v!==null)st.lastOk=Date.now();else if(!sig.aborted){st.fails++;if(ERR&&!/បានបោះបង់/.test(ERR))st.err=ERR}}
+        try{s.tiles=s.tiles||tilesOf(s);const tiles=await s.tiles;if(sig.aborted)return;const ad=st.maxCT?Math.max(1200,Math.min(4000,Math.round(st.maxCT*1.5)+150)):2400,mtT=Math.min(s.mt,ad),v=await scanTile(tiles[t.i],sig,mtT,0,wi,(w,ms,ct)=>{const k=String(w).split(' · ')[0],b=st.by[k]||(st.by[k]={n:0,ms:0});b.n++;b.ms+=ms;if(ct)st.maxCT=Math.max(st.maxCT,ct<0?mtT:ct)});s.outs[t.i]=v;if(v!==null)st.lastOk=Date.now();else if(!sig.aborted){st.fails++;if(ERR&&!/បានបោះបង់/.test(ERR))st.err=ERR}}
         catch(e){s.outs[t.i]=null;if(e.message=='fatal'||e.message=='quota'){st.stop=1;st.why=e.message}}
         finally{active--}
         if(sig.aborted||st.stop)return;
@@ -697,20 +697,20 @@ async function readPdf(p){
   let cancelled=false,failed=[];
   if(need.length){
     try{navigator.wakeLock?.request('screen')?.catch(()=>{})}catch(e){}
-    const ctl=new AbortController(),sig=ctl.signal,st={tiles:0,total:0,pages:0,fails:0,err:'',lastOk:Date.now(),by:{},rl0:RLN},t0=Date.now();SCANST=st;
+    const ctl=new AbortController(),sig=ctl.signal,st={tiles:0,total:0,pages:0,fails:0,err:'',lastOk:Date.now(),by:{},rl0:RLN,maxCT:0},t0=Date.now();SCANST=st;
     const bar=document.createElement('div');bar.style.cssText='position:fixed;left:12px;right:12px;bottom:84px;z-index:90;background:#0f172af2;border:1px solid #334155;border-radius:16px;padding:10px 14px;display:flex;gap:10px;align-items:center;font-size:13px;color:#e2e8f0';
     bar.innerHTML='<span class="scant" style="flex:1"></span><button class="scanc" style="color:#f87171;font-weight:700;padding:10px 14px;margin:-8px -8px -8px 0;touch-action:manipulation">បោះបង់</button>';document.body.appendChild(bar);
     const txt=bar.querySelector('.scant'),upd=()=>{
       if(sig.aborted)return;
       const s=Math.round((Date.now()-t0)/1000),eta=st.tiles>=2&&st.total>st.tiles?Math.round((Date.now()-t0)/st.tiles*(st.total-st.tiles)/1000):0;
-      txt.textContent='AI កំពុងអាន · ទំព័រ '+st.pages+'/'+need.length+' · '+st.tiles+'/'+(st.total||'…')+' ផ្នែក · '+s+' វិ'+(eta?' · នៅសល់ ~'+eta+' វិ':'')+(st.pass?' · ↻ ព្យាយាមម្តងទៀត '+st.pass:'')+(ASKW>0?' · ⏳ AI រវល់ កំពុងរង់ចាំ':'')+(st.fails&&Date.now()-st.lastOk>60000?' · ⚠ AI មិនឆ្លើយ '+Math.round((Date.now()-st.lastOk)/1000)+' វិ':'')+(Object.keys(st.by).length?' · '+Object.entries(st.by).map(([k,v])=>k+' ✓'+v.n+' ~'+Math.round(v.ms/v.n/1000)+'វិ').join(' · '):'')+(RLN>st.rl0?' · 🚦'+(RLN-st.rl0):'')};
+      txt.textContent='AI កំពុងអាន · ទំព័រ '+st.pages+'/'+need.length+' · '+st.tiles+'/'+(st.total||'…')+' ផ្នែក · '+s+' វិ'+(eta?' · នៅសល់ ~'+eta+' វិ':'')+(st.pass?' · ↻ ព្យាយាមម្តងទៀត '+st.pass:'')+(ASKW>0?' · ⏳ AI រវល់ កំពុងរង់ចាំ':'')+(st.fails&&Date.now()-st.lastOk>60000?' · ⚠ AI មិនឆ្លើយ '+Math.round((Date.now()-st.lastOk)/1000)+' វិ':'')+(Object.keys(st.by).length?' · '+Object.entries(st.by).map(([k,v])=>k+' ✓'+v.n+' ~'+Math.round(v.ms/v.n/1000)+'វិ').join(' · '):'')+(RLN>st.rl0?' · 🚦'+(RLN-st.rl0)+(RLK?' '+RLK:''):'')};
     // watchdog: when the free AI has not given ONE answer for a few minutes it is down or out of allowance: stop and say why instead of waiting for hours
     const STALL=window.__STALL||240000,watch=()=>{if(sig.aborted||st.why||!st.fails)return;if(Date.now()-st.lastOk>STALL){st.why='stall';ctl.abort()}};
     const stop=()=>{if(sig.aborted)return;ctl.abort();txt.textContent='កំពុងបោះបង់…';bar.querySelector('.scanc').disabled=true};
     bar.querySelector('.scanc').onclick=stop;upd();const iv=setInterval(()=>{upd();watch()},1000);
     try{failed=await scanPages(p,need,T,P,SK,sig,st,upd)}finally{clearInterval(iv);bar.remove()}
     cancelled=sig.aborted&&!st.why;
-    const done=need.length-failed.length,m=cancelled?'បានបោះបង់ — ទំព័រដែលអានរួចត្រូវបានរក្សា។ ចុច 🔄 លើឯកសារ ដើម្បីបន្តអាន':failed.length?(st.why=='stall'?'⚠ ឈប់អាន ព្រោះ AI មិនឆ្លើយអស់ '+Math.round(STALL/60000*10)/10+' នាទី — អានរួច '+done+'/'+need.length+' ទំព័រ (រក្សាទុកហើយ)។ '+(st.err?'មូលហេតុ៖ '+String(st.err).slice(0,160):''):st.why=='quota'?'⏳ AI ឥតគិតថ្លៃអស់កូតាសម្រាប់ពេលនេះ — អានរួច '+done+'/'+need.length+' ទំព័រ (រក្សាទុកហើយ)។ ':'⚠ AI អានមិនបាន '+failed.length+' ទំព័រ ទោះព្យាយាមច្រើនដង — ')+(st.why=='stall'?'':(ERR?String(ERR).slice(0,110):'AI រវល់'))+' · ចុច 🔄 លើឯកសារ ដើម្បីអានទំព័រដែលនៅសល់ (វាអានបន្តពីកន្លែងដដែល)':'';
+    const done=need.length-failed.length,m=cancelled?'បានបោះបង់ — ទំព័រដែលអានរួចត្រូវបានរក្សា។ ចុច 🔄 លើឯកសារ ដើម្បីបន្តអាន':failed.length?(st.why=='stall'?'⚠ ឈប់អាន ព្រោះ AI មិនឆ្លើយអស់ '+Math.round(STALL/60000*10)/10+' នាទី — អានរួច '+done+'/'+need.length+' ទំព័រ (រក្សាទុកហើយ)។ '+(st.err?'មូលហេតុ៖ '+String(st.err).slice(0,160):''):st.why=='quota'?'⏳ AI ឥតគិតថ្លៃអស់កូតា'+(RLK?' ('+RLK+')':'')+'សម្រាប់ពេលនេះ — អានរួច '+done+'/'+need.length+' ទំព័រ (រក្សាទុកហើយ)។ ':'⚠ AI អានមិនបាន '+failed.length+' ទំព័រ ទោះព្យាយាមច្រើនដង — ')+(st.why=='stall'?'':(ERR?String(ERR).slice(0,110):'AI រវល់'))+' · ចុច 🔄 លើឯកសារ ដើម្បីអានទំព័រដែលនៅសល់ (វាអានបន្តពីកន្លែងដដែល)':'';
     if(m)toastL(m,10000)
   }
   SCANRES={partial:cancelled||failed.length>0};
@@ -953,7 +953,7 @@ const tb=h=>hty(h).map(c=>`<span class="text-[10px] px-1.5 py-0.5 rounded-full m
 const pills=()=>HC.map((c,i)=>`<button data-a="hty" data-v="${i}" class="hpill" style="color:${c[1]};border-color:${HSEL.has(i)?c[1]:c[1]+'44'};background:${HSEL.has(i)?c[1]+'33':'transparent'}">${HSEL.has(i)?'✓ ':''}${c[0]}</button>`).join('');
 // ---------- PHOTOS ON HOMEWORK ----------
 // a photo = {id, ct, cl (cloud chunks), th (small preview uploaded)} inside the task; the image bytes live in IndexedDB (this device) and in Firestore blobs (other devices), like Files
-const MAXPICS=MAXIMG,HWP=[],PSKIP={};
+const MAXPICS=6,HWP=[],PSKIP={};
 const jpegOf=(f,mx,q)=>new Promise(r=>{const i=new Image(),u=URL.createObjectURL(f),t=setTimeout(()=>{URL.revokeObjectURL(u);r(null)},12000);
   i.onload=()=>{clearTimeout(t);try{const k=Math.min(1,mx/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(i.width*k));c.height=Math.max(1,Math.round(i.height*k));const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>r(b),'image/jpeg',q)}catch(e){r(null)}};
   i.onerror=()=>{clearTimeout(t);URL.revokeObjectURL(u);r(null)};i.src=u});
@@ -1005,7 +1005,7 @@ A.hask=async v=>{
   if(ps.length)toast('កំពុងរៀបចំរូប '+ps.length+' សន្លឹក…');
   for(const p of ps){const b=await getFileBlob(k,p).catch(()=>null);if(!b)continue;const u=await shrink(b,1280),t=await shrink(b,360,.65);if(u&&t)IMGS.push({u,t,s:0})}
   if(view==k&&tab=='ai'){ai();const i=$('#ci');if(i){i.focus();try{i.setSelectionRange(i.value.length,i.value.length)}catch(e){}}}
-  toast(!ps.length?'កិច្ចការនេះគ្មានរូបភាពទេ — វាយអ្វីដែលចង់សួរ គ្រូ AI':IMGS.length<ps.length?'ភ្ជាប់បានតែ '+IMGS.length+'/'+ps.length+' រូប (ខ្លះមិនទាន់មាននៅលើឧបករណ៍នេះ)':'បានភ្ជាប់រូប '+IMGS.length+' សន្លឹក — វាយអ្វីដែលចង់ឲ្យ AI ធ្វើ រួចចុចផ្ញើ');
+  toast(!ps.length?'កិច្ចការនេះគ្មានរូបភាពទេ — វាយអ្វីដែលចង់សួរ គ្រូ AI':(h.pics||[]).length>MAXIMG?'ភ្ជាប់បាន '+IMGS.length+' រូបដំបូង (AI អានបានអតិបរមា '+MAXIMG+' រូបក្នុងមួយសារ) — វាយអ្វីដែលចង់ឲ្យ AI ធ្វើ':IMGS.length<ps.length?'ភ្ជាប់បានតែ '+IMGS.length+'/'+ps.length+' រូប (ខ្លះមិនទាន់មាននៅលើឧបករណ៍នេះ)':'បានភ្ជាប់រូប '+IMGS.length+' សន្លឹក — វាយអ្វីដែលចង់ឲ្យ AI ធ្វើ រួចចុចផ្ញើ');
 };
 
 // ---------- AI ENGINE (100% Free: Groq + OpenRouter + Free Fallback) ----------
@@ -1069,7 +1069,7 @@ const orVis=async()=>{if(ORV?.length)return ORV;try{const j=await (await tf('htt
 let SPEED=0;
 // ---- rate limits: every model rests when the free tier says "try again in N s", and callers WAIT for it instead of giving up ----
 const CD={},cdId=x=>x.u+'|'+String(x.k).slice(-6)+'|'+x.m; // 'provider|key|model' → time until which that model is resting
-let ASKW=0,ASKLONG=0,RLN=0,CUT=false,LASTCUT=false; // CUT: the last answer stopped because it hit max_tokens // callers currently waiting · ms until the soonest model is ready when a call refused to wait · rate-limit hits so far
+let ASKW=0,ASKLONG=0,RLN=0,CUT=false,LASTCUT=false,LASTCT=0,RLK=''; // CUT: the last answer stopped because it hit max_tokens // callers currently waiting · ms until the soonest model is ready when a call refused to wait · rate-limit hits so far
 const retryOf=(h,msg)=>{ // seconds to wait: retry-after header or "try again in 1m3.5s / 250ms" text
   const ra=parseFloat(h&&h.get&&h.get('retry-after'));if(ra>0)return ra;
   msg=String(msg||'');let m=/try again in\s*(?:(\d+)h)?\s*(?:(\d+)m(?!s))?\s*(?:([\d.]+)s)?\s*(?:([\d.]+)ms)?/i.exec(msg);
@@ -1077,7 +1077,7 @@ const retryOf=(h,msg)=>{ // seconds to wait: retry-after header or "try again in
   m=/retryDelay"?\s*[:=]\s*"?([\d.]+)s/i.exec(msg);if(m)return +m[1];
   return 0;
 };
-const httpErr=async(r,u)=>{let j={},raw='';try{raw=await r.text();j=JSON.parse(raw)}catch(e){}const msg=String(j.error?.message||j.message||raw||'');const e=new Error(r.status+' '+msg.slice(0,95));e.status=r.status;
+const httpErr=async(r,u)=>{let j={},raw='';try{raw=await r.text();j=JSON.parse(raw)}catch(e){}const msg=String(j.error?.message||j.message||raw||'');const e=new Error(r.status+' '+msg.slice(0,95));e.status=r.status;if(r.status==429){const z=msg+' '+raw;RLK=/tokens per day|\(TPD\)|PerDay/i.test(z)?'TPD':/requests per day|\(RPD\)/i.test(z)?'RPD':/tokens per minute|\(TPM\)/i.test(z)?'TPM':/requests per minute|\(RPM\)/i.test(z)?'RPM':RLK}
   if(r.status==429||r.status==503||r.status==500){e.retry=retryOf(r.headers,msg+' '+raw)||(r.status==429?6:4);if(/PerDay/i.test(raw))e.retry=Math.max(e.retry,3600)} // a per-day quota names itself "PerDay"
   return e};
 async function oaCall(u,k,m,messages,json,vision,sig,o={}){
@@ -1089,7 +1089,7 @@ async function oaCall(u,k,m,messages,json,vision,sig,o={}){
   let r=await go();
   if(!r.ok&&body.reasoning_effort&&!/gpt-oss/.test(m)){const t=await r.clone().text().catch(()=>'');if(/reasoning/i.test(t)){delete body.reasoning_effort;r=await go()}}
   if(!r.ok)throw await httpErr(r,u);
-  const data=await r.json();CUT=data.choices?.[0]?.finish_reason=='length';
+  const data=await r.json();CUT=data.choices?.[0]?.finish_reason=='length';LASTCT=data.usage?.completion_tokens||0;
   return data.choices?.[0]?.message?.content||'';
 }
 // Free AI tiers cap a single request (Groq: "413 Request too large" / tokens-per-minute). When a provider says the prompt is too big,
@@ -1126,13 +1126,13 @@ async function ask(messages,json,vision,check,sig,o={}){
       if(Date.now()>end)break;
       try{
         let t;
-        for(;;){try{t=await oaCall(x.u,x.k,x.m,msgs,json,vision,sig,o);var cut=CUT;break}catch(e){if(canShrink&&lvl<3&&tooBig(e.message)){msgs=shrinkMsgs(messages,[.6,.4,.25][lvl++]);continue}throw e}}
+        for(;;){try{t=await oaCall(x.u,x.k,x.m,msgs,json,vision,sig,o);var cut=CUT,ctk=LASTCT;break}catch(e){if(canShrink&&lvl<3&&tooBig(e.message)){msgs=shrinkMsgs(messages,[.6,.4,.25][lvl++]);continue}throw e}}
         t=(t||'').replace(/<think>[\s\S]*?<\/think>/g,'').trim();
         if(!t)throw new Error('គ្មានចម្លើយ');
         if(!o.anyLang&&!check&&wrongLang(t)){thfb=thfb||{t,m:x.m,u:x.u};throw new Error('ភាសាខុស (ថៃ/ឡាវ)')}
         if(check&&!check(t))throw new Error('ទម្រង់មិនត្រឹមត្រូវ');
         WHO=(x.u==GQ?'Groq':x.u==OR?'OpenRouter':'AI បម្រុង')+' · '+x.m.split('/').pop();
-        if(o.note)o.note(WHO,Date.now()-t0);
+        if(o.note)o.note(WHO,Date.now()-t0,cut?-1:ctk);
         LASTCUT=!!cut;return t;
       }catch(e){
         if(sig?.aborted){ERR='បានបោះបង់';return null}
