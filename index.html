@@ -603,13 +603,13 @@ const blankAI=t=>{t=(t||'').trim();return t.replace(/\s/g,'').length<8||(!/[ក-
 // one image region → text.  null = the AI could not read it (busy / error), '' = nothing to read there.
 // Waiting for a busy AI happens inside ask() (it knows exactly how long each model must rest), so nobody hammers it.
 const halves=async img=>{const im=new Image();await new Promise((ok,no)=>{im.onload=ok;im.onerror=no;im.src=img});const h=Math.ceil(im.height/2),ov=Math.round(im.height*.04),mk=(y,hh)=>{const c=document.createElement('canvas');c.width=im.width;c.height=hh;c.getContext('2d').drawImage(im,0,y,im.width,hh,0,0,im.width,hh);return c.toDataURL('image/jpeg',.85)};return [mk(0,Math.min(im.height,h+ov)),mk(Math.max(0,h-ov),im.height-Math.max(0,h-ov))]};
-async function scanTile(img,sig,mt=2600,depth=0){
+async function scanTile(img,sig,mt=2600,depth=0,rot=0,note=null){
   const msg=[{role:'user',content:[{type:'text',text:TILE_PROMPT},{type:'image_url',image_url:{url:img}}]}];
   for(let a=0;a<2&&!sig.aborted;a++){
-    const r=await ask(msg,false,true,null,sig,{mt,budget:80000,maxWait:60000}); // only as many tokens as this region needs: Groq counts max_tokens against the per-minute limit
+    const r=await ask(msg,false,true,null,sig,{mt,budget:80000,maxWait:60000,rot,patient:true,note}); // only as many tokens as this region needs: Groq counts max_tokens against the per-minute limit
     if(r!==null){
       if(LASTCUT&&depth<2&&!sig.aborted){ // the answer hit the limit = the region holds more text than fits: read its two halves separately so nothing is lost
-        try{const [x,y]=await halves(img),p1=await scanTile(x,sig,mt,depth+1),p2=await scanTile(y,sig,mt,depth+1);if(p1!==null&&p2!==null)return (p1+'\n'+p2).trim()}catch(e){if(e.message=='fatal'||e.message=='quota')throw e}
+        try{const [x,y]=await halves(img),p1=await scanTile(x,sig,mt,depth+1,rot,note),p2=await scanTile(y,sig,mt,depth+1,rot,note);if(p1!==null&&p2!==null)return (p1+'\n'+p2).trim()}catch(e){if(e.message=='fatal'||e.message=='quota')throw e}
       }
       return blankAI(r)?'':r;
     }
@@ -651,13 +651,13 @@ async function scanPages(p,need,T,P,SK,sig,st,upd){
       PG[n]=null;upd();
     };
     let qi=0;
-    const worker=async()=>{
+    const worker=async wi=>{
       for(;;){
         while(active>=st.cap&&!sig.aborted&&!st.stop)await abortSleep(300,sig);
         if(sig.aborted||st.stop)return;
         const t=Q[qi++];if(!t)return;
         const s=PG[t.n],r0=RLN;active++;
-        try{s.tiles=s.tiles||tilesOf(s);const tiles=await s.tiles;if(sig.aborted)return;const v=await scanTile(tiles[t.i],sig,s.mt);s.outs[t.i]=v;if(v!==null)st.lastOk=Date.now();else if(!sig.aborted){st.fails++;if(ERR&&!/បានបោះបង់/.test(ERR))st.err=ERR}}
+        try{s.tiles=s.tiles||tilesOf(s);const tiles=await s.tiles;if(sig.aborted)return;const v=await scanTile(tiles[t.i],sig,s.mt,0,wi,(w,ms)=>{const k=String(w).split(' · ')[0],b=st.by[k]||(st.by[k]={n:0,ms:0});b.n++;b.ms+=ms});s.outs[t.i]=v;if(v!==null)st.lastOk=Date.now();else if(!sig.aborted){st.fails++;if(ERR&&!/បានបោះបង់/.test(ERR))st.err=ERR}}
         catch(e){s.outs[t.i]=null;if(e.message=='fatal'||e.message=='quota'){st.stop=1;st.why=e.message}}
         finally{active--}
         if(sig.aborted||st.stop)return;
@@ -667,7 +667,7 @@ async function scanPages(p,need,T,P,SK,sig,st,upd){
         if(--s.left==0)await finish(t.n);
       }
     };
-    await Promise.all(Array.from({length:Math.min(4,Q.length)},worker));
+    await Promise.all(Array.from({length:Math.min(4,Q.length)},(_,i)=>worker(i+1)));
     return bad;
   };
   let todo=need.slice();
@@ -697,13 +697,13 @@ async function readPdf(p){
   let cancelled=false,failed=[];
   if(need.length){
     try{navigator.wakeLock?.request('screen')?.catch(()=>{})}catch(e){}
-    const ctl=new AbortController(),sig=ctl.signal,st={tiles:0,total:0,pages:0,fails:0,err:'',lastOk:Date.now()},t0=Date.now();SCANST=st;
+    const ctl=new AbortController(),sig=ctl.signal,st={tiles:0,total:0,pages:0,fails:0,err:'',lastOk:Date.now(),by:{},rl0:RLN},t0=Date.now();SCANST=st;
     const bar=document.createElement('div');bar.style.cssText='position:fixed;left:12px;right:12px;bottom:84px;z-index:90;background:#0f172af2;border:1px solid #334155;border-radius:16px;padding:10px 14px;display:flex;gap:10px;align-items:center;font-size:13px;color:#e2e8f0';
     bar.innerHTML='<span class="scant" style="flex:1"></span><button class="scanc" style="color:#f87171;font-weight:700;padding:10px 14px;margin:-8px -8px -8px 0;touch-action:manipulation">បោះបង់</button>';document.body.appendChild(bar);
     const txt=bar.querySelector('.scant'),upd=()=>{
       if(sig.aborted)return;
       const s=Math.round((Date.now()-t0)/1000),eta=st.tiles>=2&&st.total>st.tiles?Math.round((Date.now()-t0)/st.tiles*(st.total-st.tiles)/1000):0;
-      txt.textContent='AI កំពុងអាន · ទំព័រ '+st.pages+'/'+need.length+' · '+st.tiles+'/'+(st.total||'…')+' ផ្នែក · '+s+' វិ'+(eta?' · នៅសល់ ~'+eta+' វិ':'')+(st.pass?' · ↻ ព្យាយាមម្តងទៀត '+st.pass:'')+(ASKW>0?' · ⏳ AI រវល់ កំពុងរង់ចាំ':'')+(st.fails&&Date.now()-st.lastOk>60000?' · ⚠ AI មិនឆ្លើយ '+Math.round((Date.now()-st.lastOk)/1000)+' វិ':'')};
+      txt.textContent='AI កំពុងអាន · ទំព័រ '+st.pages+'/'+need.length+' · '+st.tiles+'/'+(st.total||'…')+' ផ្នែក · '+s+' វិ'+(eta?' · នៅសល់ ~'+eta+' វិ':'')+(st.pass?' · ↻ ព្យាយាមម្តងទៀត '+st.pass:'')+(ASKW>0?' · ⏳ AI រវល់ កំពុងរង់ចាំ':'')+(st.fails&&Date.now()-st.lastOk>60000?' · ⚠ AI មិនឆ្លើយ '+Math.round((Date.now()-st.lastOk)/1000)+' វិ':'')+(Object.keys(st.by).length?' · '+Object.entries(st.by).map(([k,v])=>k+' ✓'+v.n+' ~'+Math.round(v.ms/v.n/1000)+'វិ').join(' · '):'')+(RLN>st.rl0?' · 🚦'+(RLN-st.rl0):'')};
     // watchdog: when the free AI has not given ONE answer for a few minutes it is down or out of allowance: stop and say why instead of waiting for hours
     const STALL=window.__STALL||240000,watch=()=>{if(sig.aborted||st.why||!st.fails)return;if(Date.now()-st.lastOk>STALL){st.why='stall';ctl.abort()}};
     const stop=()=>{if(sig.aborted)return;ctl.abort();txt.textContent='កំពុងបោះបង់…';bar.querySelector('.scanc').disabled=true};
@@ -1122,6 +1122,7 @@ async function ask(messages,json,vision,check,sig,o={}){
       if(sig?.aborted){ERR='បានបោះបង់';return null}
       const dk=x.u+'|'+x.k,id=cdId(x);if(dead.has(dk))continue;
       if((CD[id]||0)>Date.now()){hadRL=true;soon=soon?Math.min(soon,CD[id]):CD[id];continue} // this model is resting after "try again in N s"
+      if(o.patient&&x.u==OR){const gs=L.filter(y=>y.u==GQ&&!dead.has(y.u+'|'+y.k));if(gs.length&&gs.every(y=>(CD[cdId(y)]||0)>Date.now())){const mn=Math.min(...gs.map(y=>CD[cdId(y)]));if(mn-Date.now()<=25000){hadRL=true;soon=soon?Math.min(soon,mn):mn;continue}}} // Groq is answering again in a few seconds: wait for it (free OpenRouter models take 30-60 s and read Khmer worse)
       if(Date.now()>end)break;
       try{
         let t;
@@ -1131,6 +1132,7 @@ async function ask(messages,json,vision,check,sig,o={}){
         if(!o.anyLang&&!check&&wrongLang(t)){thfb=thfb||{t,m:x.m,u:x.u};throw new Error('ភាសាខុស (ថៃ/ឡាវ)')}
         if(check&&!check(t))throw new Error('ទម្រង់មិនត្រឹមត្រូវ');
         WHO=(x.u==GQ?'Groq':x.u==OR?'OpenRouter':'AI បម្រុង')+' · '+x.m.split('/').pop();
+        if(o.note)o.note(WHO,Date.now()-t0);
         LASTCUT=!!cut;return t;
       }catch(e){
         if(sig?.aborted){ERR='បានបោះបង់';return null}
