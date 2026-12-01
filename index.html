@@ -319,8 +319,9 @@ const sd=k=>D[k]||(D[k]={notes:'',hw:[],files:[],scores:[],lang:'km'});
 const save=k=>setDoc(doc(db,'users',U.uid,'subjects',k),sd(k)).catch(e=>toast('រក្សាទុកមិនបាន៖ '+e.code));
 // Some models copy the template of the prompt and answer "<front: …>" / "<back: …>": strip those brackets and labels. Thai/Lao letters mean the model drifted into the wrong language.
 const unang=x=>{let t=String(x??'').trim(),had=false;t=t.replace(/^<\s*(?:front|back|question|option|answer|why|explanation|term)\s*[:：]\s*/i,()=>(had=true,''));t=t.replace(/^<([^<>]*)>$/,'$1');if(had)t=t.replace(/>\s*$/,'');return t.trim()};
-const wrongLang=x=>/[\u0E00-\u0EFF]/.test(String(x||''));
-const noTH=x=>String(x??'').replace(/[\u0E00-\u0EFF]+/g,'');const MAXIMG=3; // Thai/Lao letters never belong in this app: models sometimes slip into them when they read Khmer; MAXIMG = photos per AI message (the free vision model on Groq takes 3)
+const LANGX=/[\u0E00-\u0EFF\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uAC00-\uD7AF]/; // Thai, Lao, Japanese, Chinese, Korean letters
+const wrongLang=x=>LANGX.test(String(x||''));
+const noTH=x=>String(x??'').replace(new RegExp(LANGX.source,'g'),'');const MAXIMG=3; // Thai/Lao/Chinese letters never belong in this app: models sometimes slip into them when they read Khmer (e.g. \u6D53\u5EA6 inside a Khmer sentence); MAXIMG = photos per AI message (the free vision model on Groq takes 3)
 const txtRef=(k,id)=>doc(db,'users',U.uid,'subjects',k,'texts',id);
 
 // IndexedDB for local files
@@ -598,7 +599,10 @@ const parseRange=(txt,N)=>{const st=new Set;String(txt||'').split(/[,\s]+/).forE
 // All image regions of all pages go through ONE pool of a few workers (no waiting at page boundaries). Every request can be aborted,
 // so "បោះបង់" stops at once. When the free AI says "busy", all workers rest a few seconds instead of hammering it.
 const abortSleep=(ms,sig)=>new Promise(r=>{if(sig?.aborted)return r();const f=()=>{clearTimeout(t);sig?.removeEventListener('abort',f);r()},t=setTimeout(f,ms);sig?.addEventListener('abort',f,{once:true})});
-const TILE_PROMPT='This image is one region of a textbook or cheat-sheet page (Khmer, English and maths; the script is Khmer, never Thai or Lao). Transcribe EXACTLY all the text you can see, in reading order. Do not summarize, do not skip anything, do not add anything. Keep Khmer words exactly as printed. Write maths in LaTeX inside $...$. Take your time and double-check every word against the image. Output only the transcription.';
+// waits for a promise (page render, page load, offline OCR) but stops waiting the moment the scan is cancelled — a hung step can then never freeze the scan or the cancel button
+const until=(pr,sig)=>new Promise((ok,no)=>{const f=()=>no(new Error('abort'));if(sig.aborted)return f();sig.addEventListener('abort',f,{once:true});Promise.resolve(pr).then(v=>{sig.removeEventListener('abort',f);ok(v)},e=>{sig.removeEventListener('abort',f);no(e)})});
+let LASTASK=Date.now(); // when the last AI request finished (answer or error): the scan watchdog counts it as a sign of life
+const TILE_PROMPT='This image is one region of a textbook or cheat-sheet page (Khmer, English and maths; the script is Khmer, never Thai, Lao or Chinese). Transcribe EXACTLY all the text you can see, in reading order. Do not summarize, do not skip anything, do not add anything. Keep Khmer words exactly as printed. Write maths in LaTeX inside $...$. Take your time and double-check every word against the image. Output only the transcription.';
 const blankAI=t=>{t=(t||'').trim();return t.replace(/\s/g,'').length<8||(!/[ក-៿]/.test(t)&&t.length<90&&/\b(no (visible )?text|not (contain|see)|cannot (see|read)|can't (see|read)|blank|empty (page|region|image))\b/i.test(t))};
 // one image region → text.  null = the AI could not read it (busy / error), '' = nothing to read there.
 // Waiting for a busy AI happens inside ask() (it knows exactly how long each model must rest), so nobody hammers it.
@@ -634,7 +638,8 @@ async function scanPages(p,need,T,P,SK,sig,st,upd){
     const PG={},Q=[],bad=[];
     for(const n of list){
       if(sig.aborted)return bad;
-      const g=await p.getPage(n),base=g.getViewport({scale:1}),land=base.width>base.height,dense=(T[n]||'').length>1500,rows=dense?3:2,cols=land&&dense?2:1; // the free vision models need a page cut into regions
+      let g;try{g=await until(p.getPage(n),sig)}catch(e){return bad}
+      st.beat=Date.now();const base=g.getViewport({scale:1}),land=base.width>base.height,dense=(T[n]||'').length>1500,rows=dense?3:2,cols=land&&dense?2:1; // the free vision models need a page cut into regions
       PG[n]={g,base,land,rows,cols,outs:[],left:rows*cols,tiles:null,mt:(T[n]||'').length>=60?Math.min(5000,Math.max(1500,Math.ceil((T[n].length/(rows*cols))*2.4)+400)):4000}; // ≈ tokens this region needs (Khmer is token-hungry); no text layer to judge by → roomy
       for(let i=0;i<rows*cols;i++)Q.push({n,i});
     }
@@ -657,13 +662,13 @@ async function scanPages(p,need,T,P,SK,sig,st,upd){
         if(sig.aborted||st.stop)return;
         const t=Q[qi++];if(!t)return;
         const s=PG[t.n],r0=RLN;active++;
-        try{s.tiles=s.tiles||tilesOf(s);const tiles=await s.tiles;if(sig.aborted)return;const ad=st.maxCT?Math.max(1200,Math.min(4000,Math.round(st.maxCT*1.5)+150)):2400,mtT=Math.min(s.mt,ad),v=await scanTile(tiles[t.i],sig,mtT,0,wi,(w,ms,ct)=>{const k=String(w).split(' · ')[0],b=st.by[k]||(st.by[k]={n:0,ms:0});b.n++;b.ms+=ms;if(ct)st.maxCT=Math.max(st.maxCT,ct<0?mtT:ct)});s.outs[t.i]=v;if(v!==null)st.lastOk=Date.now();else if(!sig.aborted){st.fails++;if(ERR&&!/បានបោះបង់/.test(ERR))st.err=ERR}}
+        try{s.tiles=s.tiles||tilesOf(s);const tiles=await until(s.tiles,sig);st.beat=Date.now();if(sig.aborted)return;const ad=st.maxCT?Math.max(1200,Math.min(4000,Math.round(st.maxCT*1.5)+150)):2400,mtT=Math.min(s.mt,ad),v=await scanTile(tiles[t.i],sig,mtT,0,wi,(w,ms,ct)=>{const k=String(w).split(' · ')[0],b=st.by[k]||(st.by[k]={n:0,ms:0});b.n++;b.ms+=ms;if(ct)st.maxCT=Math.max(st.maxCT,ct<0?mtT:ct)});s.outs[t.i]=v;if(v!==null)st.lastOk=Date.now();else if(!sig.aborted){st.fails++;if(ERR&&!/បានបោះបង់/.test(ERR))st.err=ERR}}
         catch(e){s.outs[t.i]=null;if(e.message=='fatal'||e.message=='quota'){st.stop=1;st.why=e.message}}
         finally{active--}
         if(sig.aborted||st.stop)return;
         // adapt to the AI: fewer at once when it says "busy", more again when it is happy
         if(RLN>r0){if(Date.now()-capT>4000){st.cap=Math.max(1,st.cap-1);capT=Date.now()}streak=0}else if(++streak>=6){st.cap=Math.min(st.max,st.cap+1);streak=0}
-        st.tiles++;upd();
+        st.tiles++;st.beat=Date.now();upd();
         if(--s.left==0)await finish(t.n);
       }
     };
@@ -677,7 +682,8 @@ async function scanPages(p,need,T,P,SK,sig,st,upd){
   }
   if(sig.aborted&&!st.why)return [];
   if(st.why!='stall')for(const n of need.filter(n=>P[n]==null)){ // last resort for a page with no text at all: the offline reader (weak for Khmer, but better than nothing)
-    if((T[n]||'').length<30&&!st.parts[n]){try{const g=await p.getPage(n),base=g.getViewport({scale:1}),tl=await tilesOf({g,base,land:base.width>base.height,rows:1,cols:1}),o=(await ocr(tl[0])).trim();if(o){P[n]='--- ទំព័រ '+n+' ---\n'+o;st.pages++}}catch(e){}}
+    if(sig.aborted)break;
+    if((T[n]||'').length<30&&!st.parts[n]){try{const g=await until(p.getPage(n),sig),base=g.getViewport({scale:1}),tl=await until(tilesOf({g,base,land:base.width>base.height,rows:1,cols:1}),sig),o=(await until(ocr(tl[0]),sig)).trim();if(o){P[n]='--- ទំព័រ '+n+' ---\n'+o;st.pages++}}catch(e){}}
   }
   return need.filter(n=>P[n]==null);
 }
@@ -696,8 +702,8 @@ async function readPdf(p){
   need=need.filter(n=>P[n]==null).sort((a,b)=>a-b);
   let cancelled=false,failed=[];
   if(need.length){
-    try{navigator.wakeLock?.request('screen')?.catch(()=>{})}catch(e){}
-    const ctl=new AbortController(),sig=ctl.signal,st={tiles:0,total:0,pages:0,fails:0,err:'',lastOk:Date.now(),by:{},rl0:RLN,maxCT:0},t0=Date.now();SCANST=st;
+    let wl=null;const getWL=()=>{try{navigator.wakeLock?.request('screen').then(x=>{wl=x}).catch(()=>{})}catch(e){}},onVis=()=>{if(document.visibilityState=='visible')getWL()};getWL();document.addEventListener('visibilitychange',onVis); // the phone may not sleep while reading; the lock is asked for again when the app comes back to the front
+    const ctl=new AbortController(),sig=ctl.signal,st={tiles:0,total:0,pages:0,fails:0,err:'',lastOk:Date.now(),beat:Date.now(),by:{},rl0:RLN,maxCT:0},t0=Date.now();SCANST=st;
     const bar=document.createElement('div');bar.style.cssText='position:fixed;left:12px;right:12px;bottom:84px;z-index:90;background:#0f172af2;border:1px solid #334155;border-radius:16px;padding:10px 14px;display:flex;gap:10px;align-items:center;font-size:13px;color:#e2e8f0';
     bar.innerHTML='<span class="scant" style="flex:1"></span><button class="scanc" style="color:#f87171;font-weight:700;padding:10px 14px;margin:-8px -8px -8px 0;touch-action:manipulation">បោះបង់</button>';document.body.appendChild(bar);
     const txt=bar.querySelector('.scant'),upd=()=>{
@@ -705,12 +711,16 @@ async function readPdf(p){
       const s=Math.round((Date.now()-t0)/1000),eta=st.tiles>=2&&st.total>st.tiles?Math.round((Date.now()-t0)/st.tiles*(st.total-st.tiles)/1000):0;
       txt.textContent='AI កំពុងអាន · ទំព័រ '+st.pages+'/'+need.length+' · '+st.tiles+'/'+(st.total||'…')+' ផ្នែក · '+s+' វិ'+(eta?' · នៅសល់ ~'+eta+' វិ':'')+(st.pass?' · ↻ ព្យាយាមម្តងទៀត '+st.pass:'')+(ASKW>0?' · ⏳ AI រវល់ កំពុងរង់ចាំ':'')+(st.fails&&Date.now()-st.lastOk>60000?' · ⚠ AI មិនឆ្លើយ '+Math.round((Date.now()-st.lastOk)/1000)+' វិ':'')+(Object.keys(st.by).length?' · '+Object.entries(st.by).map(([k,v])=>k+' ✓'+v.n+' ~'+Math.round(v.ms/v.n/1000)+'វិ').join(' · '):'')+(RLN>st.rl0?' · 🚦'+(RLN-st.rl0)+(RLK?' '+RLK:''):'')};
     // watchdog: when the free AI has not given ONE answer for a few minutes it is down or out of allowance: stop and say why instead of waiting for hours
-    const STALL=window.__STALL||240000,watch=()=>{if(sig.aborted||st.why||!st.fails)return;if(Date.now()-st.lastOk>STALL){st.why='stall';ctl.abort()}};
+    // (a) answers keep failing and not one has worked for 4 minutes, or (b) NOTHING at all happened for 5 minutes (a step that hangs without an error): stop and say so
+    const STALL=window.__STALL||240000,HANG=window.__HANG||300000,watch=()=>{if(sig.aborted||st.why)return;const now=Date.now(),alive=Math.max(st.lastOk,st.beat,LASTASK);if((st.fails&&now-st.lastOk>STALL)||now-alive>HANG){st.why='stall';st.stallMs=(st.fails&&now-st.lastOk>STALL)?now-st.lastOk:now-alive;ctl.abort()}};
     const stop=()=>{if(sig.aborted)return;ctl.abort();txt.textContent='កំពុងបោះបង់…';bar.querySelector('.scanc').disabled=true};
-    bar.querySelector('.scanc').onclick=stop;upd();const iv=setInterval(()=>{upd();watch()},1000);
-    try{failed=await scanPages(p,need,T,P,SK,sig,st,upd)}finally{clearInterval(iv);bar.remove()}
+    bar.querySelector('.scanc').onclick=stop;upd();let lt=Date.now();const iv=setInterval(()=>{const n=Date.now();if(n-lt>20000){st.lastOk=st.beat=n;st.slept=(st.slept||0)+1} // the phone was asleep / the tab frozen: sleeping time does not count as a stall
+      lt=n;upd();watch()},1000);
+    // hard backstop: after a cancel or a stall the scan ends within seconds even if some inner step never answers
+    const hung=new Promise(r=>sig.addEventListener('abort',()=>setTimeout(()=>r('hung'),4000),{once:true}));
+    try{const res=await Promise.race([scanPages(p,need,T,P,SK,sig,st,upd),hung]);failed=res=='hung'?need.filter(n=>P[n]==null):res}finally{clearInterval(iv);document.removeEventListener('visibilitychange',onVis);try{wl&&wl.release()}catch(e){}bar.remove()}
     cancelled=sig.aborted&&!st.why;
-    const done=need.length-failed.length,m=cancelled?'បានបោះបង់ — ទំព័រដែលអានរួចត្រូវបានរក្សា។ ចុច 🔄 លើឯកសារ ដើម្បីបន្តអាន':failed.length?(st.why=='stall'?'⚠ ឈប់អាន ព្រោះ AI មិនឆ្លើយអស់ '+Math.round(STALL/60000*10)/10+' នាទី — អានរួច '+done+'/'+need.length+' ទំព័រ (រក្សាទុកហើយ)។ '+(st.err?'មូលហេតុ៖ '+String(st.err).slice(0,160):''):st.why=='quota'?'⏳ AI ឥតគិតថ្លៃអស់កូតា'+(RLK?' ('+RLK+')':'')+'សម្រាប់ពេលនេះ — អានរួច '+done+'/'+need.length+' ទំព័រ (រក្សាទុកហើយ)។ ':'⚠ AI អានមិនបាន '+failed.length+' ទំព័រ ទោះព្យាយាមច្រើនដង — ')+(st.why=='stall'?'':(ERR?String(ERR).slice(0,110):'AI រវល់'))+' · ចុច 🔄 លើឯកសារ ដើម្បីអានទំព័រដែលនៅសល់ (វាអានបន្តពីកន្លែងដដែល)':'';
+    const done=need.length-failed.length,m=cancelled?'បានបោះបង់ — ទំព័រដែលអានរួចត្រូវបានរក្សា។ ចុច 🔄 លើឯកសារ ដើម្បីបន្តអាន':failed.length?(st.why=='stall'?'⚠ ឈប់អាន ព្រោះ AI/ទូរស័ព្ទមិនមានចម្លើយអស់ '+Math.round((st.stallMs||STALL)/6000)/10+' នាទី — អានរួច '+done+'/'+need.length+' ទំព័រ (រក្សាទុកហើយ)។ '+(st.err?'មូលហេតុ៖ '+String(st.err).slice(0,160):''):st.why=='quota'?'⏳ AI ឥតគិតថ្លៃអស់កូតា'+(RLK?' ('+RLK+')':'')+'សម្រាប់ពេលនេះ — អានរួច '+done+'/'+need.length+' ទំព័រ (រក្សាទុកហើយ)។ ':'⚠ AI អានមិនបាន '+failed.length+' ទំព័រ ទោះព្យាយាមច្រើនដង — ')+(st.why=='stall'?'':(ERR?String(ERR).slice(0,110):'AI រវល់'))+' · ចុច 🔄 លើឯកសារ ដើម្បីអានទំព័រដែលនៅសល់ (វាអានបន្តពីកន្លែងដដែល)':'';
     if(m)toastL(m,10000)
   }
   SCANRES={partial:cancelled||failed.length>0};
@@ -730,15 +740,15 @@ async function extract(f){
   if(n.endsWith('.pdf'))return await readPdf(await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise);
   if(n.endsWith('.docx'))return (await mammoth.extractRawText({arrayBuffer:await f.arrayBuffer()})).value;
   if(/\.(txt|md)$/.test(n))return f.text();
-  if(f.type.startsWith('image/'))return await ask([{role:'user',content:[{type:'text',text:'Extract all the text in this image exactly as written (Khmer and English; Khmer script is never Thai or Lao). Write maths in plain text. Return only the text.'},{type:'image_url',image_url:{url:await shrink(f,1500)}}]}],false,true)||await ocr(await shrink(f,1800))||'';
+  if(f.type.startsWith('image/'))return await ask([{role:'user',content:[{type:'text',text:'Extract all the text in this image exactly as written (Khmer and English; Khmer script is never Thai, Lao or Chinese). Write maths in plain text. Return only the text.'},{type:'image_url',image_url:{url:await shrink(f,1500)}}]}],false,true)||await ocr(await shrink(f,1800))||'';
   return '';
 }
 async function saveDoc(k,f,t,tag='មេរៀន'){
   try{const id=Date.now().toString(36)+Math.random().toString(36).slice(2,5),d=sd(k);await idbPut(id,f);await setDoc(txtRef(k,id),{t:t.slice(0,200000)});d.files.push({id,name:f.name,tag,d:today(),n:t.length});await save(k);syncFile(k,id);if(view==k&&tab=='files')pane();return id}catch(e){return ''}
 }
-async function saveShot(k,img){
+async function saveShot(k,img,read){ // read = the text the AI already read from this photo (no second reading needed)
   try{
-    const b=await (await fetch(img)).blob(),f=new File([b],'រូបថត '+today()+' '+new Date().toTimeString().slice(0,5)+'.jpg',{type:'image/jpeg'}),t=(await extract(f)).trim();
+    const b=await (await fetch(img)).blob(),f=new File([b],'រូបថត '+today()+' '+new Date().toTimeString().slice(0,5)+'.jpg',{type:'image/jpeg'}),t=(read&&read.trim().length>=20?read:await extract(f)).trim();
     if(t.length<20)return;
     const id=Date.now().toString(36)+Math.random().toString(36).slice(2,5),d=sd(k);
     await idbPut(id,f);await setDoc(txtRef(k,id),{t:t.slice(0,200000)});
@@ -1023,17 +1033,18 @@ const kl=n=>(KEYS[n]||'').split(/[\s,;]+/).map(x=>x.replace(/[^A-Za-z0-9_\-\.]/g
 const shuf=a=>[...a].sort(()=>Math.random()-.5);
 const jparse=t=>JSON.parse(String(t||'').replace(/^[\s\S]*?(\{[\s\S]*\})[\s\S]*$/,'$1'));
 const MATHF='MATH FORMAT: write every formula in LaTeX — inline $...$, display $$...$$ on its own line. Never plain-text math (no x^2, sqrt(), 1/2): use $x^{2}$, $\\sqrt{x}$, $\\frac{1}{2}$, $\\lim_{x\\to 0}$, $\\vec{AB}$. Never put ** or _ markdown inside formulas.';
-const parseQuiz=(t,k)=>String(t||'').replace(/```[a-z]*/gi,'').split(/^\s*-{3,}\s*$/m).map(b=>{const m=b.match(/Q\s*\d*\s*[:：.)]\s*([\s\S]*?)\n\s*A\s*[):.：]\s*([\s\S]*?)\n\s*B\s*[):.：]\s*([\s\S]*?)\n\s*C\s*[):.：]\s*([\s\S]*?)\n\s*D\s*[):.：]\s*([\s\S]*?)\n\s*(?:ANSWER|ANS|ចម្លើយ)\s*[:：]\s*\(?([A-Da-d])\)?[^\n]*(?:\n\s*(?:WHY|EXPLANATION|ហេតុផល)\s*[:：]\s*([\s\S]*))?/i);if(!m)return null;return{q:unang(m[1]),options:[m[2],m[3],m[4],m[5]].map(unang),answer:'ABCD'.indexOf(m[6].toUpperCase()),why:unang(m[7]||''),k}}).filter(x=>x&&x.q&&x.options.every(Boolean)&&x.answer>=0&&!wrongLang(x.q+x.options.join('')+x.why));
+const parseQuiz=(t,k)=>String(t||'').replace(/```[a-z]*/gi,'').split(/^\s*-{3,}\s*$/m).map(b=>{const m=b.match(/Q\s*\d*\s*[:：.)]\s*([\s\S]*?)\n\s*A\s*[):.：]\s*([\s\S]*?)\n\s*B\s*[):.：]\s*([\s\S]*?)\n\s*C\s*[):.：]\s*([\s\S]*?)\n\s*D\s*[):.：]\s*([\s\S]*?)\n\s*(?:ANSWER|ANS|ចម្លើយ)\s*[:：]\s*\(?([A-Da-d])\)?[^\n]*(?:\n\s*(?:WHY|EXPLANATION|ហេតុផល)\s*[:：]\s*([\s\S]*))?/i);if(!m)return null;return{q:ux(m[1]),options:[m[2],m[3],m[4],m[5]].map(ux),answer:'ABCD'.indexOf(m[6].toUpperCase()),why:ux(m[7]||''),k}}).filter(x=>x&&x.q&&x.options.every(Boolean)&&x.answer>=0&&!wrongLang(x.q+x.options.join('')+x.why));
+const ux=x=>fixTex(unang(x)); // clean one generated quiz/card field: no <front:> template, repaired formulas
 const mathy=c=>!/\$/.test((c.f||'')+(c.b||''))&&/[|^√*\/²³≠≤≥∈θπ]|\b[a-z]\d\b|\([^)]*[+\-*\/][^)]*\)/i.test((c.f||'')+(c.b||''));
 async function verifyQuiz(k,items){
   if(!SCI.has(k)||!items.length)return items;
   const list=items.map((x,i)=>(i+1)+'. '+x.q+'\nA) '+x.options[0]+'\nB) '+x.options[1]+'\nC) '+x.options[2]+'\nD) '+x.options[3]).join('\n\n');
-  const r=await ask([{role:'system',content:'You are a strict '+subj(k)[2]+' examiner. Solve every question yourself, carefully and independently. Then output ONLY one line per question in the form "N: A" (or B, C, D) giving the correct option. If no option is correct, output "N: X". No explanations.'},{role:'user',content:list}]);
+  const r=await ask([{role:'system',content:'You are a strict '+subj(k)[2]+' examiner. Solve every question yourself, carefully and independently. Then output ONLY one line per question in the form "N: A" (or B, C, D) giving the correct option. If no option is correct, output "N: X". No explanations.'},{role:'user',content:list}],false,false,null,undefined,{effort:'medium',mt:2600});
   if(!r)return items;
   const key={};r.split('\n').forEach(l=>{const m=l.match(/^\s*(\d+)\s*[:.)\-]\s*([A-Da-dXx])/);if(m)key[+m[1]]=m[2].toUpperCase()});
   return items.filter((x,i)=>{const a=key[i+1];return !a||a==='ABCD'[x.answer]});
 }
-const parseCards=t=>String(t||'').replace(/```[a-z]*/gi,'').split(/^\s*-{3,}\s*$/m).map(b=>{const m=b.match(/F\s*[:：]\s*([\s\S]*?)\n\s*B\s*[:：]\s*([\s\S]*)/i);return m?{f:unang(m[1]),b:unang(m[2])}:null}).filter(x=>x&&x.f&&x.b&&!wrongLang(x.f+x.b));
+const parseCards=t=>String(t||'').replace(/```[a-z]*/gi,'').split(/^\s*-{3,}\s*$/m).map(b=>{const m=b.match(/F\s*[:：]\s*([\s\S]*?)\n\s*B\s*[:：]\s*([\s\S]*)/i);return m?{f:ux(m[1]),b:ux(m[2])}:null}).filter(x=>x&&x.f&&x.b&&!wrongLang(x.f+x.b));
 const okJ=k=>t=>{try{return jparse(t)[k].some(x=>x.q||x.f)}catch(e){return false}};
 let AV=null,ERR='',WHO='',ORM=null;
 
@@ -1096,10 +1107,15 @@ async function oaCall(u,k,m,messages,json,vision,sig,o={}){
 // retry the same model with a shorter one (older chat turns dropped, long excerpts clipped) instead of failing.
 const tooBig=m=>{m=String(m||'');if(/\b413\b|request too large|too large|reduce the length|context[ _-]?(length|window)|maximum context/i.test(m))return true;const r=/Limit (\d+)[\s\S]*?Requested (\d+)/i.exec(m);return !!r&&+r[2]>+r[1]};
 function shrinkMsgs(ms,f){
-  const sy=ms.filter(m=>m.role=='system'),rest=ms.filter(m=>m.role!='system'),keep=rest.slice(-Math.max(1,Math.ceil(rest.length*f)));
-  return [...sy,...keep].map(m=>{if(typeof m.content!='string')return m;const n=Math.max(1500,Math.floor(m.content.length*f));return m.content.length>n?{...m,content:m.content.slice(0,n)+'…'}:m});
+  // Cut the long quoted excerpts ("""…""") and the old chat turns, and keep the instructions (the answer format!) untouched.
+  // Only when there is no excerpt to cut are the other messages trimmed; the system rules are never chopped.
+  const sy=ms.filter(m=>m.role=='system'),rest=ms.filter(m=>m.role!='system'),keep=rest.slice(-Math.max(1,Math.ceil(rest.length*f)));let cut=false;
+  const out=[...sy,...keep].map(m=>{if(typeof m.content!='string')return m;const c=m.content.replace(/"""([\s\S]*?)"""/g,(a,b)=>{if(b.length<1000)return a;cut=true;return '"""'+b.slice(0,Math.max(700,Math.floor(b.length*f)))+'…"""'});return c===m.content?m:{...m,content:c}});
+  if(cut)return out;
+  return out.map(m=>{if(typeof m.content!='string'||m.role=='system')return m;const n=Math.max(1500,Math.floor(m.content.length*f));return m.content.length>n?{...m,content:m.content.slice(0,n)+'…'}:m});
 }
-async function ask(messages,json,vision,check,sig,o={}){
+async function ask(...a){try{return await ask0(...a)}finally{LASTASK=Date.now()}}
+async function ask0(messages,json,vision,check,sig,o={}){
   messages=messages.map(m=>({role:m.role,content:m.content}));
   // answer checkers must see the whole answer, so they are never shortened
   let msgs=messages,lvl=0;const canShrink=!vision&&!/^You are a strict /.test(typeof messages[0]?.content=='string'?messages[0].content:'');
@@ -1129,7 +1145,7 @@ async function ask(messages,json,vision,check,sig,o={}){
         for(;;){try{t=await oaCall(x.u,x.k,x.m,msgs,json,vision,sig,o);var cut=CUT,ctk=LASTCT;break}catch(e){if(canShrink&&lvl<3&&tooBig(e.message)){msgs=shrinkMsgs(messages,[.6,.4,.25][lvl++]);continue}throw e}}
         t=(t||'').replace(/<think>[\s\S]*?<\/think>/g,'').trim();
         if(!t)throw new Error('គ្មានចម្លើយ');
-        if(!o.anyLang&&!check&&wrongLang(t)){thfb=thfb||{t,m:x.m,u:x.u};throw new Error('ភាសាខុស (ថៃ/ឡាវ)')}
+        if(!o.anyLang&&!check&&wrongLang(t)){thfb=thfb||{t,m:x.m,u:x.u};throw new Error('ភាសាខុស (ថៃ/ឡាវ/ចិន)')}
         if(check&&!check(t))throw new Error('ទម្រង់មិនត្រឹមត្រូវ');
         WHO=(x.u==GQ?'Groq':x.u==OR?'OpenRouter':'AI បម្រុង')+' · '+x.m.split('/').pop();
         if(o.note)o.note(WHO,Date.now()-t0,cut?-1:ctk);
@@ -1176,7 +1192,7 @@ async function diag(){
 const SR={
   math:'Show full BacII-style working in clear steps, verify the result (for example by substitution), and give a boxed final answer with $\\boxed{...}$. '+MATHF,
   phys:'State the given data, the law/formula, substitute with SI units, then the final answer with units; check the units. '+MATHF,
-  chem:'Balance equations; write formulas like $\\mathrm{H_2SO_4}$ and reactions with $\\rightarrow$ (never use \\ce); show mole calculations with units. '+MATHF,
+  chem:'Balance equations; write formulas like $\\mathrm{H_2SO_4}$ and reactions with $\\rightarrow$ (never use \\ce); show mole calculations with units. Redox and catalysis (Grade 12 method): write every half-equation as Ox + ne⁻ → Red with its E°; the spontaneous reaction is between the STRONGER oxidant (higher E°) and the STRONGER reductant (lower E°), E°cell = E°(oxidant) − E°(reductant) > 0; a species can catalyse a redox reaction only if its couple\'s E° lies between the E° values of the two couples of that reaction, and the mechanism is then two spontaneous steps that regenerate it. Homogeneous catalysis = catalyst and reactants in the same phase, heterogeneous = different phases, enzymatic = the catalyst is an enzyme; autocatalysis = a product of the reaction catalyses it. Rate: higher concentration, pressure (gases), smaller particles, higher temperature or a catalyst give a faster reaction because the number of effective collisions per second rises. Follow the definitions of the student\'s own course notes. '+MATHF,
   bio:'For DNA/genetics problems always use M for total nucleotides and LH for total hydrogen bonds (LH = 2A + 3G). Define terms precisely. '+MATHF,
   geo:'Use precise geography facts (places, climate, population, economy); if you are unsure of a number or date, say so instead of guessing.',
   earth:'Explain Earth-science processes with causes and effects; keep terms exactly as in the MoEYS textbook; if unsure of a figure, say so.',
@@ -1185,7 +1201,7 @@ const SR={
   khm:'Answer Khmer language and literature questions in correct Khmer spelling; never invent poems, authors, dates or quotations — if unsure, say so.',
   hist:'Give dates, names and causes/effects precisely as in the MoEYS history textbook; if unsure of a date or name, say so instead of guessing.'
 };
-const sys=k=>{const s=subj(k),mem='';return `You are the dedicated ${s[2]} (${s[1]}) AI tutor for Grade 12 students (${CLS()?'class '+CLS()+', ':''}Cambodia, MoEYS BacII curriculum). You teach ONLY ${s[2]}. If the student asks about a different subject, politely tell them in ${k=='eng'?'English':'Khmer'} that this tutor covers only ${k=='eng'?s[2]:s[1]} and to open that subject's own tutor, and do not answer it. Never mix in other subjects, even if the provided files or notes contain them: ignore off-subject material. Student: ${ME.profile?.name||'a Grade 12 student'}. ${k=='eng'?'ALWAYS reply in clear, simple English (about CEFR B1-B2), because this is an English-medium class: explain grammar, vocabulary and answers in English with short examples. Add a Khmer translation in brackets only for hard words, or when the student writes in Khmer or asks for Khmer (then reply in Khmer). When the student writes a sentence or paragraph, correct it kindly: show the mistake, the correction and the rule.':'ALWAYS reply in natural, clear Khmer (keep key technical terms in English in brackets).'}  ${SR[k]||''} The student's own uploaded files (lessons មេរៀន, homework កិច្ចការផ្ទះ, past exams វិញ្ញាសា) and notes are given below as excerpts labelled with the file name. When the answer can come from them, answer from them. NEVER write file names, page numbers or source citations (such as "តាមឯកសារ «name»") inside the answer text; the app adds the list of files you read at the bottom automatically. If the excerpts do not contain it, say so in one short sentence, then answer from your own knowledge of ${s[2]}. The student's files and pictures are the authority: base your answer on them and never contradict them. Re-check every calculation step by step. If text read from a picture looks garbled or unclear, say exactly what is unclear and ask for a clearer photo instead of guessing. Follow the method, notation and Khmer terms of the Cambodian MoEYS Grade 12 textbooks used for the BacII exam; if you are not sure what the official textbook says, say so instead of guessing. Never invent file content. ACCURACY FIRST: take your time, reread the excerpts, copy Khmer technical terms exactly as written in the student's files (never invent or substitute terms), recompute every calculation and verify the final answer (for example by substitution) before replying. Never guess. If you are not sure about a fact, say so plainly. Lead with the core formula or final answer, then numbered steps. Write all math/science in LaTeX using $...$ or $$...$$. Write ONLY Khmer, English and maths: never output Thai or Lao script (Khmer is a different script from both).${mem?`\n\nWhat you remember about this student in ${s[1]} (use it to personalise your help): ${mem}`:''}`};
+const sys=k=>{const s=subj(k),mem='';return `You are the dedicated ${s[2]} (${s[1]}) AI tutor for Grade 12 students (${CLS()?'class '+CLS()+', ':''}Cambodia, MoEYS BacII curriculum). You teach ONLY ${s[2]}. If the student asks about a different subject, politely tell them in ${k=='eng'?'English':'Khmer'} that this tutor covers only ${k=='eng'?s[2]:s[1]} and to open that subject's own tutor, and do not answer it. Never mix in other subjects, even if the provided files or notes contain them: ignore off-subject material. Student: ${ME.profile?.name||'a Grade 12 student'}. ${k=='eng'?'ALWAYS reply in clear, simple English (about CEFR B1-B2), because this is an English-medium class: explain grammar, vocabulary and answers in English with short examples. Add a Khmer translation in brackets only for hard words, or when the student writes in Khmer or asks for Khmer (then reply in Khmer). When the student writes a sentence or paragraph, correct it kindly: show the mistake, the correction and the rule.':'ALWAYS reply in natural, clear Khmer (keep key technical terms in English in brackets).'}  ${SR[k]||''} The student's own uploaded files (lessons មេរៀន, homework កិច្ចការផ្ទះ, past exams វិញ្ញាសា) and notes are given below as excerpts labelled with the file name. When the answer can come from them, answer from them. NEVER write file names, page numbers or source citations (such as "តាមឯកសារ «name»") inside the answer text; the app adds the list of files you read at the bottom automatically. If the excerpts do not contain it, say so in one short sentence, then answer from your own knowledge of ${s[2]}. The student's files and pictures are the authority: base your answer on them and never contradict them. Re-check every calculation step by step. If text read from a picture looks garbled or unclear, say exactly what is unclear and ask for a clearer photo instead of guessing. Follow the method, notation and Khmer terms of the Cambodian MoEYS Grade 12 textbooks used for the BacII exam; if you are not sure what the official textbook says, say so instead of guessing. Never invent file content. ACCURACY FIRST: take your time, reread the excerpts, copy Khmer technical terms exactly as written in the student's files (never invent or substitute terms), recompute every calculation and verify the final answer (for example by substitution) before replying. Never guess. If you are not sure about a fact, say so plainly. Lead with the core formula or final answer, then numbered steps. Write all math/science in LaTeX using $...$ or $$...$$. Write ONLY Khmer, English and maths: never output Thai, Lao or Chinese/Japanese/Korean characters (Khmer is a different script from all of them; for example write កំហាប់, never 浓度).${mem?`\n\nWhat you remember about this student in ${s[1]} (use it to personalise your help): ${mem}`:''}`};
 
 const LQ=k=>k=='eng'?'Write the questions, options and explanations in English.':'Write ALL questions, options and explanations in clear Khmer.';
 const srcSel=(k,all)=>`<select id="src" class="inp">${all?'<option value="all">📚 ឯកសារទាំងអស់ (AI ស្វែងរកក្នុងឯកសារទាំងអស់)</option>':''}<option value="">🧠 ចំណេះដឹងទូទៅ (មិនប្រើឯកសារ)</option>${ftsOf(view).map(([t])=>{const fs=sd(k).files.filter(f=>rd(f)&&f.tag==t);return fs.length?`<optgroup label="${t}">${fs.map(f=>`<option value="${f.id}">${esc(f.name)}</option>`).join('')}</optgroup>`:''}).join('')}</select>`;
@@ -1219,6 +1235,36 @@ async function getSrc(k,v,q){
   return getRel(k,q,5200,'',v);
 }
 
+// Models often write chemistry like \mathrm{ZnCl_2_{(aq)}} (a double subscript that KaTeX refuses and shows as red source code), use \ce{} (not installed),
+// or stop in the middle of a formula when the answer hits the token limit. These repairs make the maths render instead of showing code.
+const MQRE='\\$\\$[\\s\\S]+?\\$\\$|\\$[^$\\n]+?\\$|\\\\\\([\\s\\S]+?\\\\\\)|\\\\\\[[\\s\\S]+?\\\\\\]';
+function fixTexIn(s){
+  s=s.replace(/\\ce\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g,(_,c)=>'\\mathrm{'+c.replace(/<=>/g,'\\rightleftharpoons ').replace(/->/g,'\\rightarrow ').replace(/([A-Za-z)\]])(\d+)/g,'$1_{$2}')+'}');
+  for(let i=0;i<4;i++){
+    const n=s.replace(/_\s*(?:\{([^{}]*)\}|([A-Za-z0-9]))\s*_\s*(?:\{([^{}]*)\}|([A-Za-z0-9]))/g,(_,a,b,c,d)=>'_{'+(a??b)+(c??d)+'}').replace(/\^\s*(?:\{([^{}]*)\}|([A-Za-z0-9+\-]))\s*\^\s*(?:\{([^{}]*)\}|([A-Za-z0-9+\-]))/g,(_,a,b,c,d)=>'^{'+(a??b)+(c??d)+'}');
+    if(n==s)break;s=n;
+  }
+  let o=0,c=0;for(const ch of s.replace(/\\[{}]/g,''))ch=='{'?o++:ch=='}'&&c++;
+  while(o>c){s+='}';c++}
+  while(c>o){const i=s.lastIndexOf('}');if(i<0)break;s=s.slice(0,i)+s.slice(i+1);c--}
+  return s;
+}
+function fixTex(t,dropTail){
+  t=String(t??'');if(!/[\\$]/.test(t))return t;
+  const re=new RegExp(MQRE,'g');let out='',i=0,m,stop=false;
+  const tail=(s,last)=>{ // text outside any finished formula: a formula opener left here belongs to a formula that was cut off
+    const j=s.search(/\$\$|\\\[|\\\(/);if(j>=0&&dropTail){stop=true;return s.slice(0,j)}
+    const d=s.indexOf('$');if(d>=0&&!/\$\$/.test(s)){if(last&&dropTail){stop=true;return s.slice(0,d)}return s.slice(0,d)+s.slice(d+1)}
+    return s;
+  };
+  while((m=re.exec(t))){
+    out+=tail(t.slice(i,m.index),false);if(stop)return out.trimEnd();
+    const x=m[0];out+=x.startsWith('$$')?'$$'+fixTexIn(x.slice(2,-2))+'$$':x.startsWith('\\[')?'\\['+fixTexIn(x.slice(2,-2))+'\\]':x.startsWith('\\(')?'\\('+fixTexIn(x.slice(2,-2))+'\\)':'$'+fixTexIn(x.slice(1,-1))+'$';
+    i=m.index+x.length;
+  }
+  out+=tail(t.slice(i),true);
+  return stop?out.trimEnd():out;
+}
 const FOOT='📚 ឯកសារដែល AI បានអាន៖';
 // Removes inline source citations such as (តាមឯកសារ «IMG_1.jpg») from an AI answer. The "📚 …" footer is kept (keep=true) or dropped (keep=false).
 function cleanAI(t,keep=true){
@@ -1226,11 +1272,11 @@ function cleanAI(t,keep=true){
   b=b.replace(/[ \t]*[(（][^()（）\n]*?ឯកសារ[^()（）\n]*?«[^»\n]*»[^()（）\n]*[)）]/g,'')
      .replace(/[ \t]*[(（][^()（）\n]*?ឯកសារ[^()（）\n]*?\.(?:jpe?g|png|gif|webp|bmp|heic|pdf|docx?|txt|md)\b[^()（）\n]*[)）]/gi,'')
      .replace(/[ \t]*(?:តាម|ពី|យោងតាម)ឯកសារ\s*«[^»\n]*»(?:[ \t]*ទំព័រ[ \t]*[0-9០-៩]+(?:[ \t]*[-–][ \t]*[0-9០-៩]+)?)?/g,'');
-  return b.trimEnd()+(keep?foot:'');
+  return fixTex(b.trimEnd(),true)+(keep?foot:'');
 }
 function md(t){
   const M=[];
-  t=String(t||'').replace(/\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]/g,m=>{M.push(m);return 'MQX'+(M.length-1)+'XQM'});
+  t=fixTex(t).replace(/\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]/g,m=>{M.push(m);return 'MQX'+(M.length-1)+'XQM'});
   return marked.parse(t.replace(/</g,'&lt;')).replace(/MQX(\d+)XQM/g,(_,i)=>esc(M[i]));
 }
 // KaTeX settings shared by the app and the print window: all four delimiters the AI uses ($$ \[ \( $) + a few commands the bundled KaTeX 0.16.9 does not know
@@ -1241,6 +1287,7 @@ const bub=(m,i)=>m.role=='user'
   ?`<div class="ml-10 rounded-2xl rounded-br-sm p-3.5 text-sm leading-relaxed bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow">${m.imgs?.length?`<div class="flex flex-wrap gap-1.5 mb-2">${m.imgs.map((t,j)=>`<button data-a="cimg" data-v="${i}|${j}" class="block rounded-xl overflow-hidden border border-white/25" aria-label="មើលរូបធំ"><img src="${t}" alt="" class="block ${m.imgs.length==1?'h-40':'h-24'} w-auto max-w-[12rem] object-cover"></button>`).join('')}</div>`:m.ni?`<p class="text-xs opacity-80 mb-1">📷 ${m.ni} រូប</p>`:''}${esc(m.content)}</div>`
   :`<div class="mr-3 rounded-2xl rounded-bl-sm p-3.5 text-sm leading-relaxed glass-soft">
       <div class="md">${md(cleanAI(m.content))}</div>
+      ${m.tx?`<details class="mt-2 text-xs text-slate-400"><summary class="cursor-pointer">📖 អត្ថបទដែល AI អានពីរូប (បើអានខុស សូមថតម្តងទៀតឱ្យច្បាស់)</summary><pre class="whitespace-pre-wrap break-words mt-1 font-sans text-slate-300">${esc(m.tx)}</pre></details>`:''}
       <div class="flex flex-wrap items-center gap-3 mt-2 pt-2 border-t border-slate-700/40 text-xs text-slate-400">
         <button data-a="cpmsg" data-v="${i}" class="hover:text-white flex items-center gap-1"><i class="fa-solid fa-copy"></i>ចម្លង</button>
         <button data-a="shmsg" data-v="${i}" class="hover:text-sky-300 flex items-center gap-1"><i class="fa-solid fa-share-nodes"></i>ចែករំលែក</button>
@@ -1338,24 +1385,80 @@ A.cimg=v=>{const [i,j]=v.split('|'),m=(chat[ck(view)]||[])[+i];if(!m?.imgs?.leng
 A.cpmsg=i=>{const t=cleanAI(chat[ck(view)]?.[i]?.content||'');navigator.clipboard?.writeText(t).then(()=>toast('បានចម្លងចម្លើយ ✓'))};
 A.svnote=async i=>{const t=cleanAI(chat[ck(view)]?.[i]?.content||'');if(!t)return;const d=sd(view);d.nl=d.nl||[];d.nl.push({id:Date.now().toString(36),t:'💬 '+(h=>h.length>60?h.slice(0,60)+'…':h)(t.replace(/[#*$\\>`_|]/g,'').split('\n').map(x=>x.replace(/^[-\s]+/,'').trim()).find(x=>x.length>2)||'ចម្លើយ AI'),b:t,md:1,d:today(),ts:Date.now(),pin:0});await save(view);toast('បានរក្សាទុកក្នុងកំណត់ត្រា ✓')};
 A.svmsg=async i=>{if(!SCI.has(view))return A.svnote(i);const t=cleanAI(chat[ck(view)]?.[i]?.content||'');if(!t)return;fL(view).push({t:'💬 '+t.replace(/[#*$\\]/g,'').trim().split('\n')[0].slice(0,40),b:t});FSEL[view]='';await save(view);toast('បានរក្សាទុកក្នុងរូបមន្ត ✓ (ផ្នែក «ទូទៅ»)')};
+// Reads each photo into plain text with the picture model (small request: only the picture + a short instruction). '' = could not read it.
+async function readPhotos(imgs){
+  const out=[];
+  for(let j=0;j<imgs.length;j++){
+    prog('📖 កំពុងអានរូប'+(imgs.length>1?'ទី '+(j+1)+'/'+imgs.length:'')+'…');
+    const go=mt=>ask([{role:'system',content:'You are an exact transcriber of school exercise sheets (Cambodian Grade 12: Khmer, English, maths, physics, chemistry, biology). Copy ALL the printed and handwritten text of the photo exactly as written: question numbers, lettered parts (ក. ខ. គ. ឃ. or a. b. c.), Khmer words, numbers, units and every formula. Write chemical formulas and ions with Unicode subscripts and superscripts (H₂O₂, MnO₄⁻, Fe³⁺, E° = 0.77 V) and reactions with arrows (→, ⇌); if a catalyst or condition is written above or below an arrow, put it in square brackets after the arrow, like → [Pt(s)]. Ignore blank answer lines, page headers, footers and page numbers. Never solve, translate, explain or add anything. Write only Khmer, English, digits and symbols: never Chinese, Thai or Lao letters.'},{role:'user',content:[{type:'text',text:'Transcribe this exercise photo.'},{type:'image_url',image_url:{url:imgs[j].u}}]}],false,true,null,undefined,{mt,budget:100000,maxWait:60000,patient:true});
+    let r=await go(1700);if(r&&LASTCUT){const r2=await go(3400);if(r2&&r2.length>r.length)r=r2} // a long page: the first answer stopped at the limit, so ask again with room
+    out.push(r&&r.trim().length>8?r.trim():'');
+  }
+  return out;
+}
 A.send=async()=>{
   const k=view,i=$('#ci'),q=i.value.trim();if(!q&&!IMGS.length&&!ATT)return;if(needNet())return;
-  const cc=ck(k);await loadChat(cc);const c=chat[cc],ctx=await getSrc(k,srcOf(k),q),srcs=[...LASTSRC],imgs=IMGS,att=ATT;IMGS=[];ATT=null;$('#pa')?.classList.add('hide');pcUI();
+  const cc=ck(k);await loadChat(cc);const c=chat[cc];let ctx=await getSrc(k,srcOf(k),q);const srcs=[...LASTSRC],imgs=IMGS,att=ATT;IMGS=[];ATT=null;$('#pa')?.classList.add('hide');pcUI();
   const mid=Date.now().toString(36)+Math.random().toString(36).slice(2,4);if(imgs.length)MEMIMG[mid]=imgs.map(x=>x.u);c.push({role:'user',content:(att?'📎 '+att.name+' · ':'')+(q||(k=='eng'?(att?'Please read this file':imgs.length>1?'Please read the exercises in these photos':'Please read the exercise in this photo'):(att?'សូមអានឯកសារនេះ':imgs.length>1?'ដោះស្រាយលំហាត់ក្នុងរូបទាំងនេះ':'ដោះស្រាយលំហាត់ក្នុងរូបនេះ'))),...(imgs.length?{imgs:imgs.map(x=>x.t),mid}:{})});i.value='';DRAFT[cc]='';PEND[cc]=Date.now();draw($('#cl'),c,true);
   if(FM(k)&&ctx.trim().length<30){c.push({role:'assistant',content:'⚠ AI មិនអាចអានអត្ថបទពីឯកសារនេះបានទេ (អក្សរខ្មែរក្នុង PDF អាចខូច)។ ចុច «👁 មើលអត្ថបទដែល AI អាន» ដើម្បីពិនិត្យ ឬលុបឯកសារ រួចផ្ទុកឡើងម្តងទៀត — ប្រព័ន្ធនឹងស្កេនទំព័រដោយ AI។'});PEND[cc]=0;saveChat(cc);draw($('#cl'),c);return}
   const h=c.filter(m=>!(m.role=='assistant'&&String(m.content).startsWith('⚠'))).slice(-10); // error bubbles are not sent back to the model
   if(att)h[h.length-1]={role:'user',content:(q||(k=='eng'?'Please read, summarize and answer questions about this file.':'សូមអាន សង្ខេប និងឆ្លើយសំណួរពីឯកសារនេះ។'))+'\n\n[ឯកសារភ្ជាប់៖ '+att.name+']\n"""'+att.t+'"""'};
-  if(imgs.length)h[h.length-1]={role:'user',content:[{type:'text',text:(q||(k=='eng'?'Please read the exercise in this picture carefully and answer it step by step in English.':'សូមអានលំហាត់ក្នុងរូបនេះឱ្យច្បាស់ ហើយដោះស្រាយមួយជំហានម្តងៗជាភាសាខ្មែរ។'))+(imgs.length>1?(k=='eng'?'\n\n(The student attached '+imgs.length+' photos: read all of them, in order.)':'\n\n(សិស្សភ្ជាប់រូប '+imgs.length+' សន្លឹក៖ សូមអានទាំងអស់តាមលំដាប់។)'):'')},...imgs.map(x=>({type:'image_url',image_url:{url:x.u}}))]};
-  const SM=[{role:'system',content:sys(k)+STYS[STY][1]+digest(k)+(FM(k)?' SINGLE-FILE MODE: use ONLY the excerpts from the one file the student selected. Never use other lessons or files, or earlier chat about other files. If the excerpts do not contain the answer, say "'+(k=='eng'?'Not in this file':'មិនមានក្នុងឯកសារនេះ')+'" in one short sentence, then answer from general knowledge of the subject and mark it "'+(k=='eng'?'(general knowledge)':'(ចំណេះដឹងទូទៅ)')+'".':'')+(STRICT?' STRICT MODE: answer ONLY from the excerpts below. If they do not contain the answer, reply exactly "'+(k=='eng'?'Not in the file':'មិនមានក្នុងឯកសារ')+'" and ask the student to upload or photograph the page. Do not use outside knowledge.':'')+(ctx?`\n\nឯកសារ និងកំណត់ត្រារបស់សិស្ស (ប្រើជាប្រភពសំខាន់)៖\n"""${ctx.slice(0,9000)}"""`:'')}];let r=await ask([...SM,...h],false,!!imgs.length);
-  if(!r&&imgs.length){toast('កំពុងអានរូបភាពដោយឧបករណ៍…');const ots=[];for(const x of imgs){const t=await ocr(x.u);if(t.length>8)ots.push(t)}const ot=ots.join('\n---\n');if(ot.length>8){r=await ask([...SM,...h.slice(0,-1),{role:'user',content:(q||(k=='eng'?'Please answer this exercise step by step in English.':'សូមដោះស្រាយលំហាត់នេះមួយជំហានម្តងៗជាភាសាខ្មែរ។'))+'\n\n[អត្ថបទអានពីរូបភាព៖ អាចមានកំហុសបន្តិចបន្តួច]\n'+ot.slice(0,4000)}],false,false)}}
-  if(r&&VERIFY&&SCI.has(k)){
+  const mkSM=cx=>[{role:'system',content:sys(k)+STYS[STY][1]+(imgs.length?'':digest(k))+(FM(k)?' SINGLE-FILE MODE: use ONLY the excerpts from the one file the student selected. Never use other lessons or files, or earlier chat about other files. If the excerpts do not contain the answer, say "'+(k=='eng'?'Not in this file':'មិនមានក្នុងឯកសារនេះ')+'" in one short sentence, then answer from general knowledge of the subject and mark it "'+(k=='eng'?'(general knowledge)':'(ចំណេះដឹងទូទៅ)')+'".':'')+(STRICT?' STRICT MODE: answer ONLY from the excerpts below. If they do not contain the answer, reply exactly "'+(k=='eng'?'Not in the file':'មិនមានក្នុងឯកសារ')+'" and ask the student to upload or photograph the page. Do not use outside knowledge.':'')+(cx?`\n\nឯកសារ និងកំណត់ត្រារបស់សិស្ស (ប្រើជាប្រភពសំខាន់)៖\n"""${cx.slice(0,imgs.length?3600:9000)}"""`:'')}];
+  // an answer that stopped at the token limit is continued from its last full line — it is never shown half-written
+  const finish=async(a,hh,sm)=>{
+    for(let n=0;a&&LASTCUT&&n<2;n++){
+      const part=fixTex(a,true),nl=part.lastIndexOf('\n'),keep=nl>part.length*.5?part.slice(0,nl):part;
+      const more=await ask([...sm,...hh,{role:'assistant',content:keep},{role:'user',content:k=='eng'?'Continue the answer exactly where it stopped. Do not repeat anything already written.':'សូមបន្តចម្លើយពីកន្លែងដែលឈប់ ដោយមិនសរសេរឡើងវិញនូវអ្វីដែលបានសរសេររួចទេ។'}],false,false,null,undefined,{effort:'low',mt:3000});
+      if(!more){a=keep;break}
+      a=keep+'\n'+more.trim();
+    }
+    return a;
+  };
+  // the second look gets the same question text and may replace the answer only with a complete one
+  const verify=async(a,qq,cx)=>{
+    if(!(a&&VERIFY&&SCI.has(k)))return a;
     prog('🔍 កំពុងពិនិត្យចម្លើយម្តងទៀត…');
-    const v=await ask([{role:'system',content:'You are a strict '+subj(k)[2]+' answer checker for Grade 12 BacII. Review the tutor answer to the student question. Recompute every calculation, and check formulas and logic against the excerpts if any are given. If everything is correct reply with exactly: OK . Otherwise reply with the COMPLETE corrected answer only (same Khmer language and format, math in LaTeX, no commentary about the checking).'},{role:'user',content:'QUESTION:\n'+(q||'')+(ctx?'\n\nEXCERPTS:\n'+ctx.slice(0,3500):'')+'\n\nTUTOR ANSWER:\n'+r}]);
-    if(v){if(!/^\s*OK[.!]?\s*$/i.test(v.trim())&&v.trim().length>20)r=v.trim();WHO+=' · ✓ពិនិត្យ'}
+    const v=await ask([{role:'system',content:'You are a strict '+subj(k)[2]+' answer checker for Grade 12 BacII. Review the tutor answer to the student question. The question may have been transcribed from a photo and can contain small reading errors: interpret it sensibly. Recompute every calculation, and check formulas, logic and definitions against the excerpts (the student\'s own course material is the authority). Every numbered question and every lettered part (ក. ខ. គ. ឃ.) must be answered and the answer must address exactly what that part asks. If everything is correct reply with exactly: OK . Otherwise reply with the COMPLETE corrected answer only (same Khmer language and format, math in LaTeX, never shorter than the original, no commentary about the checking). Write only Khmer, English and maths: never Chinese, Thai or Lao letters.'},{role:'user',content:'QUESTION:\n'+qq+(cx?'\n\nEXCERPTS:\n'+cx.slice(0,3000):'')+'\n\nTUTOR ANSWER:\n'+a}],false,false,null,undefined,{effort:'medium',mt:4200});
+    if(v){const t=v.trim(),bad=LASTCUT;WHO+=' · ✓ពិនិត្យ';if(!/^\s*OK[.!]?\s*$/i.test(t)&&t.length>20&&!bad&&t.length>=a.length*.55)return t}
+    return a;
+  };
+  let r=null,txs=[];const allSrc=[];
+  if(imgs.length){
+    // 1) read each photo into text (a small, cheap request) 2) find the matching lessons in the student's files FOR THAT EXERCISE
+    // 3) solve it with the strongest text model. (The picture-reading model alone neither used the files nor reasoned well.)
+    txs=await readPhotos(imgs);
+    if(txs.some(Boolean)){
+      const outs=[];
+      for(let j=0;j<imgs.length;j++){
+        if(!txs[j]){outs.push((k=='eng'?'⚠ Photo ':'⚠ រូបទី ')+(j+1)+(k=='eng'?' could not be read — please send a clearer photo.':' អានមិនបានទេ — សូមថតម្តងទៀតឱ្យច្បាស់។'));continue}
+        prog((k=='eng'?'🧠 Solving photo ':'🧠 កំពុងស្រាយរូបទី ')+(j+1)+'/'+imgs.length+'…');
+        const cx=await getSrc(k,srcOf(k),(q+' '+txs[j]).slice(0,2200));allSrc.push(...LASTSRC);
+        const sm=mkSM(cx);sm[0].content+=' The exercise below was transcribed from the student\'s photo by a reading tool, so it may contain small reading errors (subscripts, charges, Khmer spelling): interpret formulas sensibly (for example "MnO4-" means MnO₄⁻) but never change the question. Answer EVERY numbered question and EVERY lettered part (ក. ខ. គ. ឃ.) in order, and make each answer address exactly what that part asks. Use the definitions, method and notation of the student\'s course excerpts first.';
+        const ins=(q?q+'\n':'')+(k=='eng'?'Solve all the exercises below correctly, one part at a time, in order.':'សូមដោះស្រាយលំហាត់ទាំងអស់ខាងក្រោមឱ្យត្រឹមត្រូវ មួយសំណួរ និងមួយចំណុច (ក. ខ. គ.) ម្តងៗតាមលំដាប់ ជាភាសាខ្មែរ។')+'\n\n<exercises'+(imgs.length>1?' photo="'+(j+1)+'/'+imgs.length+'"':'')+'>\n'+txs[j]+'\n</exercises>';
+        const hh=h.slice(0,-1).slice(-4),um=[{role:'user',content:ins}];
+        let a=await ask([...sm,...hh,...um],false,false,null,undefined,{effort:'medium',mt:3600});
+        a=await finish(a,[...hh,...um],sm);
+        a=await verify(a,ins,cx);
+        outs.push(a?(imgs.length>1?'### 📄 '+(k=='eng'?'Photo ':'រូបទី ')+(j+1)+'\n\n':'')+a:(k=='eng'?'⚠ Photo ':'⚠ រូបទី ')+(j+1)+(k=='eng'?': the AI is busy — try again.':' ៖ AI រវល់ — សូមសាកម្តងទៀត។'));
+      }
+      if(outs.some(x=>!x.startsWith('⚠')))r=outs.join('\n\n');
+    }
+    if(!r){ // the reading step failed everywhere: let the picture model try on its own, then the on-device reader
+      const hv=[...h.slice(0,-1),{role:'user',content:[{type:'text',text:(q||(k=='eng'?'Please read the exercise in this picture carefully and answer it step by step in English.':'សូមអានលំហាត់ក្នុងរូបនេះឱ្យច្បាស់ ហើយដោះស្រាយមួយជំហានម្តងៗជាភាសាខ្មែរ។'))+(imgs.length>1?(k=='eng'?'\n\n(The student attached '+imgs.length+' photos: read all of them, in order.)':'\n\n(សិស្សភ្ជាប់រូប '+imgs.length+' សន្លឹក៖ សូមអានទាំងអស់តាមលំដាប់។)'):'')},...imgs.map(x=>({type:'image_url',image_url:{url:x.u}}))]}];
+      r=await ask([...mkSM(ctx),...hv],false,true);
+      if(!r){toast('កំពុងអានរូបភាពដោយឧបករណ៍…');const ots=[];for(const x of imgs){const t=await ocr(x.u);if(t.length>8)ots.push(t)}const ot=ots.join('\n---\n');if(ot.length>8){r=await ask([...mkSM(ctx),...h.slice(0,-1),{role:'user',content:(q||(k=='eng'?'Please answer this exercise step by step in English.':'សូមដោះស្រាយលំហាត់នេះមួយជំហានម្តងៗជាភាសាខ្មែរ។'))+'\n\n[អត្ថបទអានពីរូបភាព៖ អាចមានកំហុសបន្តិចបន្តួច]\n'+ot.slice(0,4000)}],false,false)}}
+      if(r)r=await verify(await finish(r,h,mkSM(ctx)),q||'(see the photo)',ctx);
+    }
+  }else{
+    const sm=mkSM(ctx);
+    r=await ask([...sm,...h],false,false,null,undefined,{effort:'medium',mt:4600});
+    r=await finish(r,h,sm);
+    r=await verify(r,q||'',ctx);
   }
-  c.push({role:'assistant',by:r?WHO:'',content:(r?cleanAI(r,false)+(srcs.length?'\n\n'+FOOT+' '+[...new Set(srcs)].slice(0,4).join(' · '):''):null)||'⚠ '+(imgs.length?'AI មិនអាចអានរូបភាពបានទេឥឡូវនេះ។ សូមព្យាយាមម្តងទៀត ឬវាយលំហាត់ជាអក្សរ។':'AI កំពុងរវល់ សូមព្យាយាមម្តងទៀតបន្តិចក្រោយ។')+(ERR?` (${ERR})`:'')});
+  const srcL=[...new Set(allSrc.length?allSrc:srcs)];
+  c.push({role:'assistant',by:r?WHO:'',...(r&&txs.some(Boolean)?{tx:txs.map((x,j)=>x?(imgs.length>1?'— '+(j+1)+' —\n':'')+x:'').filter(Boolean).join('\n\n').slice(0,6000)}:{}),content:(r?cleanAI(r,false)+(srcL.length?'\n\n'+FOOT+' '+srcL.slice(0,4).join(' · '):''):null)||'⚠ '+(imgs.length?'AI មិនអាចអានរូបភាពបានទេឥឡូវនេះ។ សូមព្យាយាមម្តងទៀត ឬវាយលំហាត់ជាអក្សរ។':'AI កំពុងរវល់ សូមព្យាយាមម្តងទៀតបន្តិចក្រោយ។')+(ERR?` (${ERR})`:'')});
   PEND[cc]=0;endProg();saveChat(cc);if(r)updMem(k);
-  if(r){const sv=imgs.filter(x=>x.s).slice(0,3);if(sv.length)(async()=>{for(const x of sv)await saveShot(k,x.u)})()}
+  if(r){const sv=imgs.map((x,j)=>[x,txs[j]]).filter(([x])=>x.s).slice(0,3);if(sv.length)(async()=>{for(const [x,t] of sv)await saveShot(k,x.u,t)})()}
   if(view==k&&tab=='ai'&&ck(k)==cc)draw($('#cl'),c);
 };
 A.chip=i=>{const c=chs()[i];$('#ci').value=view=='eng'?c[1]:c[1]+' (មុខវិជ្ជា '+subj(view)[1]+')';if(c[2]){toast('ថតរូបលំហាត់ និងចម្លើយរបស់អ្នក រួចចុចផ្ញើ');$('#ph').click();return}A.send()};
@@ -1423,7 +1526,7 @@ A.ktai=async(_,b)=>{
   let got=[];
   try{
     const ctx=await getSrc(k,src,top);
-    const r=await ask([{role:'system',content:sys(k)+' Output ONLY '+N+' items: '+M.x+'. Use this exact plain-text format, items separated by a line containing only ---. No JSON, no code fences.\nF: <the term, word, name or event>\nB: <'+M.b+'>\nReplace each <…> with real text — never write the < > symbols. Write only Khmer and English, never Thai or Lao.\nWhen a source is given use ONLY facts that appear in it. '+(en?'Write in English.':'Write in clear Khmer (keep technical terms in English in brackets).')+(L.length?' Do NOT repeat these: '+L.slice(-80).map(x=>x.w).join(' | ').slice(0,1500)+'.':'')},{role:'user',content:`List ${N} items${top?` about: ${top}`:''}.${ctx?`\nBase them on:\n"""${ctx.slice(0,5200)}"""`:''}`}],false,false,t=>parseCards(t).length>0);
+    const r=await ask([{role:'system',content:sys(k)+' Output ONLY '+N+' items: '+M.x+'. Use this exact plain-text format, items separated by a line containing only ---. No JSON, no code fences.\nF: <the term, word, name or event>\nB: <'+M.b+'>\nReplace each <…> with real text — never write the < > symbols. Write only Khmer and English, never Thai, Lao or Chinese.\nWhen a source is given use ONLY facts that appear in it. '+(en?'Write in English.':'Write in clear Khmer (keep technical terms in English in brackets).')+(L.length?' Do NOT repeat these: '+L.slice(-80).map(x=>x.w).join(' | ').slice(0,1500)+'.':'')},{role:'user',content:`List ${N} items${top?` about: ${top}`:''}.${ctx?`\nBase them on:\n"""${ctx.slice(0,5200)}"""`:''}`}],false,false,t=>parseCards(t).length>0);
     got=parseCards(r);
   }finally{GENT[k]=0;b.disabled=false;endProg()}
   const have=new Set(L.map(x=>x.w.toLowerCase())),fresh=got.filter(x=>!have.has(x.f.toLowerCase())).slice(0,N);
@@ -1710,22 +1813,28 @@ function cards(){
   <p class="text-xs text-slate-400 mb-2">សរុប ${n} ប័ណ្ណ · ត្រូវរំលឹកថ្ងៃនេះ ${d} ប័ណ្ណ · សំណួរដែលឆ្លើយខុសនឹងត្រូវបន្ថែមមកទីនេះដោយស្វ័យប្រវត្តិ</p>
   ${d?'<button data-a="cstudy" class="btn w-full">ចាប់ផ្តើមរំលឹកឥឡូវនេះ</button>':''}
   <div id="cs" class="mt-3"></div>${cardList(k)}
+  ${shBox('c')}
   ${(sd(view).cards||[]).some(mathy)?'<button data-a="fixcards" class="text-xs text-blue-300 mt-3 mr-4 hover:underline">🔧 កែ format គណិតនៃប័ណ្ណចាស់ដោយ AI</button>':''}${n?'<button data-a="cclear" class="text-xs text-red-400 mt-3 hover:underline">លុបប័ណ្ណទាំងអស់</button>':''}`;
-  rm($('#pane'));
+  shWire();rm($('#pane'));
   if(CQK===k&&CQ.length&&CI<CQ.length)showC();
   else if(GENC[k]&&Date.now()-GENC[k]<6e5)$('#cs').innerHTML='<p class="text-sm text-slate-400">កំពុងបង្កើតប័ណ្ណចងចាំ… អ្នកអាចទៅផ្ទាំងផ្សេងបាន ប័ណ្ណនឹងរង់ចាំអ្នក</p>';
 }
 // every card of the subject stays visible (and deletable) here, so nothing seems to "disappear" after it is generated
 function cardList(k){
-  const all=sd(k).cards||[];if(!all.length)return '';
-  return `<details class="mt-3 glass-soft p-3"><summary class="cursor-pointer text-sm font-semibold">📇 មើលប័ណ្ណទាំងអស់ (${all.length})</summary><div class="space-y-2 mt-2.5 max-h-[50vh] overflow-y-auto pr-1">${all.map((c,i)=>[c,i]).reverse().slice(0,150).map(([c,i])=>`<div class="rounded-xl p-2.5 bg-black/10 text-sm flex justify-between gap-2"><div class="min-w-0"><div class="font-semibold break-words md">${md(c.f)}</div><div class="text-slate-300 mt-1 break-words md">${md(c.b)}</div></div><button data-a="delcard" data-v="${i}" class="text-red-400 text-xs shrink-0" title="លុប"><i class="fa-solid fa-xmark"></i></button></div>`).join('')}</div></details>`;
+  const d=sd(k),all=d.cards||[];if(!all.length)return '';
+  const order=[];for(let i=all.length-1;i>=0;i--){const g=all[i].g||'';if(!order.includes(g))order.push(g)}
+  const btn=(a,v,ic,t)=>`<button data-a="${a}" data-v="${v}" title="${t}" aria-label="${t}" class="text-slate-300 hover:text-white"><i class="fa-solid ${ic}"></i></button>`;
+  const one=([c,i])=>`<div class="rounded-xl p-2.5 bg-black/10 text-sm flex justify-between gap-2"><div class="min-w-0"><div class="font-semibold break-words md">${md(c.f)}</div><div class="text-slate-300 mt-1 break-words md">${md(c.b)}</div></div><button data-a="delcard" data-v="${i}" class="text-red-400 text-xs shrink-0" title="លុប"><i class="fa-solid fa-xmark"></i></button></div>`;
+  return `<details class="mt-3 glass-soft p-3"><summary class="cursor-pointer text-sm font-semibold">📇 មើលប័ណ្ណទាំងអស់ (${all.length})</summary><div class="space-y-3 mt-2.5 max-h-[55vh] overflow-y-auto pr-1">${order.map(g=>{
+    const cs=all.map((c,i)=>[c,i]).filter(([c])=>(c.g||'')==g).reverse(),nm=g?(d.dn||{})[g]?.t||'ឈុតប័ណ្ណ':'ប័ណ្ណផ្សេងៗ (ពីសំណួរដែលឆ្លើយខុស ។ល។)';
+    return `<div><div class="flex items-center justify-between gap-2 mb-1.5"><p class="text-xs font-bold text-blue-300 break-words min-w-0">🗂 ${esc(nm)} <span class="text-slate-400 font-normal">(${cs.length})</span>${g&&(d.dn||{})[g]?.sh?' <span class="text-emerald-400 font-normal">· 👥</span>':''}</p>${g?`<span class="flex gap-3.5 shrink-0 text-sm">${btn('cdren',g,'fa-pen','ប្តូរឈ្មោះ')}${btn('cdsh',g,'fa-share-nodes','ចែករំលែក')}${btn('cddel',g,'fa-trash','លុបឈុត')}</span>`:''}</div><div class="space-y-2">${cs.slice(0,60).map(one).join('')}</div></div>`}).join('')}</div></details>`;
 }
 A.delcard=i=>{const d=sd(view);d.cards=(d.cards||[]).filter((_,j)=>j!=+i);save(view);cards();$('#pane details')?.setAttribute('open','')};
 async function genMany(...a){SPEED=1;try{return await genMany0(...a)}finally{SPEED=0}}
 async function genMany0(total,label,mk,key){
   // The free AI returns only a few items per request and rests when it is busy. So: several batches in parallel (each starts on a different
   // model), duplicates removed, and the missing ones are asked for again — waiting for the AI when it says "busy" — until the number is reached.
-  const out=[],seen=new Set(),norm=x=>String(x).toLowerCase().replace(/[\s.,;:!?()\[\]{}"'“”‘’។៕\-–—_*$\\]+/g,'').slice(0,70),t0=Date.now();
+  const out=[],seen=new Set(),norm=x=>String(x).toLowerCase().replace(/[\s.,;:!?()\[\]{}"'“”‘’។៕\-–—_*$\\]+/g,'').slice(0,180),t0=Date.now();
   let fails=0,round=0;
   while(out.length<total&&fails<4&&Date.now()-t0<420000){
     const need=total-out.length,nb=Math.min(3,Math.ceil(need/8)),per=Math.min(9,Math.ceil(need*1.08/nb)),prev=out.slice(-40).map(x=>x[key]);
@@ -1745,19 +1854,19 @@ A.mkc=async(_,b)=>{
   const top=$('#qt').value.trim(),src=$('#src').value,ctx=await getSrc(k,src,top);
   const cs=await genMany(N,'កំពុងបង្កើតប័ណ្ណ',async(n,prev,o)=>{
     const cx=o.rot&&!top?await getSrc(k,src,top):ctx; // no topic: every batch looks at a different part of the files
-    const r=await ask([{role:'system',content:sys(k)+' Output ONLY '+n+' flashcards in this exact plain-text format, each separated by a line containing only ---. No JSON, no code fences.\nF: <a question or term>\nB: <a short clear answer, under 30 words>\nReplace each <…> with the real text — never write the < > symbols or the words front/back. Write only Khmer and English, never Thai or Lao.\nDouble-check every fact against the source before writing it.\n'+(SCI.has(k)?MATHF+' ':'')+LQ(k)+(prev.length?' Do NOT repeat these: '+prev.join(' | ').slice(0,1500)+'.':'')},{role:'user',content:`Make ${n} flashcards${top?` about: ${top}`:''}.${o.of>1?` (This is part ${o.part+1} of ${o.of}: cover different points from the other parts.)`:''}${cx?`\nBase them on:\n"""${cx.slice(0,5200)}"""`:''}`}],false,false,t=>parseCards(t).length>0,undefined,{rot:o.rot,mt:1200+n*200,effort:'medium'});
+    const r=await ask([{role:'system',content:sys(k)+' Output ONLY '+n+' flashcards in this exact plain-text format, each separated by a line containing only ---. No JSON, no code fences.\nF: <a question or term>\nB: <a short clear answer, under 30 words>\nReplace each <…> with the real text — never write the < > symbols or the words front/back. Write only Khmer and English, never Thai, Lao or Chinese.\nDouble-check every fact against the source before writing it.\n'+(SCI.has(k)?MATHF+' ':'')+LQ(k)+(prev.length?' Do NOT repeat these: '+prev.join(' | ').slice(0,1500)+'.':'')},{role:'user',content:`Make ${n} flashcards${top?` about: ${top}`:''}.${o.of>1?` (This is part ${o.part+1} of ${o.of}: cover different points from the other parts.)`:''}${cx?`\nBase them on:\n"""${cx.slice(0,5200)}"""`:''}`}],false,false,t=>parseCards(t).length>0,undefined,{rot:o.rot,mt:1500+n*260,effort:'low'});
     return parseCards(r);
   },'f');
   b.disabled=false;GENC[k]=0;
   if(!cs.length){if(view==k&&tab=='cards'&&$('#cs'))$('#cs').innerHTML=`<p class="text-sm text-amber-300">មិនអាចបង្កើតប័ណ្ណបានទេ ${esc(ERR||'សូមព្យាយាមម្តងទៀត')}</p>`;return}
-  const d=sd(k);d.cards=[...(d.cards||[]),...cs.map(x=>({...x,box:1,due:today()}))].slice(-1000);await save(k);if(cs.length<N)toastL('⚠ បានតែ '+cs.length+'/'+N+' ប័ណ្ណ — AI ឥតគិតថ្លៃរវល់/អស់កូតា ('+(ERR?ERR.slice(0,70):'ឆ្លើយមិនគ្រប់')+') · ចុចបង្កើតម្តងទៀតដើម្បីបន្ថែម');else toast('បានបង្កើត '+cs.length+' ប័ណ្ណ ✓');if(view==k&&tab=='cards')cards();
+  const d=sd(k);const g=NID();d.dn={...(d.dn||{}),[g]:{t:defTitle(top,'c',cs.length)}};d.cards=[...(d.cards||[]),...cs.map(x=>({...x,g,box:1,due:today()}))].slice(-1000);await save(k);if(cs.length<N)toastL('⚠ បានតែ '+cs.length+'/'+N+' ប័ណ្ណ — AI ឥតគិតថ្លៃរវល់/អស់កូតា ('+(ERR?ERR.slice(0,70):'ឆ្លើយមិនគ្រប់')+') · ចុចបង្កើតម្តងទៀតដើម្បីបន្ថែម');else toast('បានបង្កើត '+cs.length+' ប័ណ្ណ ✓');if(view==k&&tab=='cards')cards();
 };
 A.cstudy=()=>{CQ=dueC(view).sort(()=>Math.random()-.5);CI=0;CF=false;CQK=view;showC()};
 function showC(){
   const z=$('#cs'),c=CQ[CI];if(!z)return;
   if(!c){z.innerHTML='<p class="text-center py-5 font-bold text-emerald-400">🎉 អស្ចារ្យណាស់! អ្នកបានរំលឹកប័ណ្ណថ្ងៃនេះចប់អស់ហើយ!</p>';return}
   z.innerHTML=`<p class="text-xs text-slate-400 mb-1.5">ប័ណ្ណទី ${CI+1}/${CQ.length}</p>
-  <button data-a="flip" class="w-full min-h-[9.5rem] rounded-2xl glass-soft p-5 text-center transition ${CF?'border-blue-500/40':'font-semibold text-base'}">${esc(CF?c.b:c.f)}</button>
+  <button data-a="flip" class="w-full min-h-[9.5rem] rounded-2xl glass-soft p-5 text-center transition ${CF?'border-blue-500/40':'font-semibold text-base'}">${esc(fixTex(CF?c.b:c.f))}</button>
   ${CF?'<div class="flex gap-2.5 mt-3"><button data-a="cno" class="btn flex-1" style="background:#dc2626">មិនទាន់ចាំ (ម្តងទៀត)</button><button data-a="cyes" class="btn flex-1" style="background:#059669">ចាំច្បាស់ហើយ ✓</button></div>':'<p class="text-xs text-slate-500 text-center mt-2">ចុចលើប័ណ្ណដើម្បីមើលចម្លើយ</p>'}`;
   rm(z);
 }
@@ -1802,7 +1911,7 @@ A.mock=async(_,b)=>{
   const parts=await Promise.all(pick.map(async s=>{
     const k=s[0],d=sd(k),fs=d.files.filter(f=>f.n);let ctx=d.notes.slice(0,2500);
     if(fs.length)ctx=await getRel(k,'',4000,fs.some(f=>f.tag=='វិញ្ញាសា')?'វិញ្ញាសា':'');
-    return await genMany(per,'កំពុងរៀបចំវិញ្ញាសា',async(n,prev)=>{const r=await ask([{role:'system',content:sys(k)+' Output ONLY '+n+' multiple-choice questions in this exact plain-text format, each separated by a line containing only ---. No JSON, no code fences.\nQ: <question>\nA) <option>\nB) <option>\nC) <option>\nD) <option>\nANSWER: <A, B, C or D>\nWHY: <short explanation>\nReplace each <…> with real text — never write the < > symbols. Write only Khmer and English, never Thai or Lao.\nSolve every question yourself first and double-check that the marked answer is really correct. Exactly one option is correct. '+(SCI.has(k)?MATHF+' ':'')+LQ(k)+(prev.length?' Do NOT repeat these: '+prev.join(' | ').slice(0,1200)+'.':'')},{role:'user',content:`Make ${n} Grade 12 exam questions${ctx?`\nBase them on:\n"""${ctx}"""`:''}`}],false,false,t=>parseQuiz(t,k).length>0);return (await verifyQuiz(k,parseQuiz(r,k))).map(x=>({...x,k}))},'q')
+    return await genMany(per,'កំពុងរៀបចំវិញ្ញាសា',async(n,prev)=>{const r=await ask([{role:'system',content:sys(k)+' Output ONLY '+n+' multiple-choice questions in this exact plain-text format, each separated by a line containing only ---. No JSON, no code fences.\nQ: <question>\nA) <option>\nB) <option>\nC) <option>\nD) <option>\nANSWER: <A, B, C or D>\nWHY: <short explanation>\nReplace each <…> with real text — never write the < > symbols. Write only Khmer and English, never Thai, Lao or Chinese.\nSolve every question yourself first and double-check that the marked answer is really correct. Exactly one option is correct. '+(SCI.has(k)?MATHF+' ':'')+LQ(k)+(prev.length?' Do NOT repeat these: '+prev.join(' | ').slice(0,1200)+'.':'')},{role:'user',content:`Make ${n} Grade 12 exam questions${ctx?`\nBase them on:\n"""${ctx}"""`:''}`}],false,false,t=>parseQuiz(t,k).length>0);return (await verifyQuiz(k,parseQuiz(r,k))).map(x=>({...x,k}))},'q')
   }));
   b.disabled=false;const qs=parts.flat().filter((x,i,a)=>a.findIndex(y=>y.q==x.q)==i).sort(()=>Math.random()-.5).slice(0,N);
   if(!qs.length){if($('#mx'))$('#mx').innerHTML=`<p class="text-sm text-amber-300">មិនអាចរៀបចំវិញ្ញាសាបានទេ សូមព្យាយាមម្តងទៀត។</p>`;return}
@@ -1811,7 +1920,7 @@ A.mock=async(_,b)=>{
 };
 function showX(){
   const q=X.qs[X.i];
-  ov(`<div class="glass p-5"><div class="flex justify-between items-center mb-3"><span class="text-xs text-slate-400">សំណួរទី ${X.i+1}/${X.qs.length} · ${subj(q.k)[1]}</span><span id="xt" class="font-bold tabular-nums text-amber-300">${fmt(X.end-Date.now())}</span></div><p class="font-semibold text-base mb-4">${esc(q.q)}</p>`+q.options.map((o,j)=>`<button data-x="${j}" class="w-full text-left p-3.5 mb-2.5 rounded-xl glass-soft hover:border-blue-500/50 text-sm transition">${esc(o)}</button>`).join('')+'<button data-x="q" class="text-xs text-red-400 mt-3">ចាកចេញពីការប្រឡង</button></div>');
+  ov(`<div class="glass p-5"><div class="flex justify-between items-center mb-3"><span class="text-xs text-slate-400">សំណួរទី ${X.i+1}/${X.qs.length} · ${subj(q.k)[1]}</span><span id="xt" class="font-bold tabular-nums text-amber-300">${fmt(X.end-Date.now())}</span></div><p class="font-semibold text-base mb-4">${esc(q.q)}</p>`+q.options.map((o,j)=>`<button data-x="${j}" class="w-full text-left p-3.5 mb-2.5 rounded-xl glass-soft hover:border-blue-500/50 text-sm transition">${esc(fixTex(o))}</button>`).join('')+'<button data-x="q" class="text-xs text-red-400 mt-3">ចាកចេញពីការប្រឡង</button></div>');
 }
 function xend(quit){
   const x=X;clearInterval(x.iv);X=null;if(quit){$('#xo')?.remove();return}
@@ -2049,7 +2158,9 @@ function quiz(){
     <div class="flex gap-2"><input id="qn" type="number" min="1" value="10" class="inp" style="max-width:120px" placeholder="ចំនួនសំណួរ" title="ចំនួនសំណួរ"><select id="ql" class="inp"><option value="easy">កម្រិតងាយ</option><option value="medium" selected>កម្រិតមធ្យម</option><option value="hard">កម្រិតពិបាក (បាក់ឌុប)</option></select></div>
   </div>
   <div id="qz"></div>
-  ${last.length?`<p class="text-xs text-slate-400 mt-3">ពិន្ទុថ្មីៗ៖ ${last.map(s=>`${s.s}/${s.n} (${s.d})`).join(' · ')}</p>`:''}`;
+  ${last.length?`<p class="text-xs text-slate-400 mt-3">ពិន្ទុថ្មីៗ៖ ${last.map(s=>`${s.s}/${s.n} (${s.d})`).join(' · ')}</p>`:''}
+  <div id="qsw"></div>${shBox('q')}`;
+  shWire();qsLoad(k).then(()=>{if(view==k&&tab=='quiz')drawQS()});
   if(o){$('#qt').value=o.t;$('#qn').value=o.n;$('#ql').value=o.l}
   if(ss){Q=ss;showQ()}
   else if(GENQ[k]&&Date.now()-GENQ[k]<6e5)$('#qz').innerHTML='<p class="text-sm text-slate-400">កំពុងបង្កើតសំណួរតេស្ត… អ្នកអាចទៅផ្ទាំងផ្សេងបាន សំណួរនឹងរង់ចាំអ្នក</p>';
@@ -2062,12 +2173,13 @@ A.mk=async(_,b)=>{
   const top=$('#qt').value.trim(),src=$('#src').value,ctx=await getSrc(k,src,top);
   const qs=await genMany(N,'កំពុងបង្កើតសំណួរ',async(n,prev,o)=>{
     const cx=o.rot&&!top?await getSrc(k,src,top):ctx; // no topic: every batch looks at a different part of the files
-    const r=await ask([{role:'system',content:sys(k)+' Output ONLY '+n+' '+LV+' multiple-choice questions in this exact plain-text format, each separated by a line containing only ---. No JSON, no code fences.\nQ: <question>\nA) <option>\nB) <option>\nC) <option>\nD) <option>\nANSWER: <A, B, C or D>\nWHY: <short explanation>\nReplace each <…> with real text — never write the < > symbols. Write only Khmer and English, never Thai or Lao.\nSolve every question yourself first and double-check that the marked answer is really correct. Exactly one option is correct and the options must be different. '+(SCI.has(k)?MATHF+' ':'')+LQ(k)+(prev.length?' Do NOT repeat these questions: '+prev.join(' | ').slice(0,1500)+'.':'')},{role:'user',content:`Make ${n} questions${top?` about: ${top}`:''}.${o.of>1?` (This is part ${o.part+1} of ${o.of}: cover different points from the other parts.)`:''}${cx?`\nBase them on:\n"""${cx.slice(0,5200)}"""`:''}`}],false,false,t=>parseQuiz(t,k).length>0,undefined,{rot:o.rot,mt:1400+n*330,effort:'medium'});
+    const r=await ask([{role:'system',content:sys(k)+' Output ONLY '+n+' '+LV+' multiple-choice questions in this exact plain-text format, each separated by a line containing only ---. No JSON, no code fences.\nQ: <question>\nA) <option>\nB) <option>\nC) <option>\nD) <option>\nANSWER: <A, B, C or D>\nWHY: <short explanation>\nReplace each <…> with real text — never write the < > symbols. Write only Khmer and English, never Thai, Lao or Chinese.\nSolve every question yourself first and double-check that the marked answer is really correct. Exactly one option is correct and the options must be different. '+(SCI.has(k)?MATHF+' ':'')+LQ(k)+(prev.length?' Do NOT repeat these questions: '+prev.join(' | ').slice(0,1500)+'.':'')},{role:'user',content:`Make ${n} questions${top?` about: ${top}`:''}.${o.of>1?` (This is part ${o.part+1} of ${o.of}: cover different points from the other parts.)`:''}${cx?`\nBase them on:\n"""${cx.slice(0,5200)}"""`:''}`}],false,false,t=>parseQuiz(t,k).length>0,undefined,{rot:o.rot,mt:1800+n*380,effort:'medium'});
     return await verifyQuiz(k,parseQuiz(r,k));
   },'q');
   b.disabled=false;GENQ[k]=0;const here=view==k&&tab=='quiz'&&$('#qz');
   if(!qs.length){if(here)$('#qz').innerHTML='<p class="text-sm text-amber-300">មិនអាចបង្កើតសំណួរបានទេ '+esc(ERR||'សូមព្យាយាមម្តងទៀត')+'</p>';else toast('មិនអាចបង្កើតសំណួរបានទេ — សូមព្យាយាមម្តងទៀត');return}
-  setQ({k,qs,i:0,s:0});if(here)showQ();else toast('✅ សំណួររួចរាល់ — បើកផ្ទាំង «សំណួរ» ដើម្បីធ្វើ');
+  const sid=NID();setQ({k,qs,i:0,s:0,sid});if(here)showQ();else toast('✅ សំណួររួចរាល់ — បើកផ្ទាំង «សំណួរ» ដើម្បីធ្វើ');
+  qsLoad(k).then(()=>{QSETS[k].unshift({id:sid,t:defTitle(top,'q',qs.length),d:today(),qs:qs.map(x=>({q:x.q,options:x.options,answer:x.answer,why:x.why||''}))});return qsSave(k)}).then(()=>{if(view==k&&tab=='quiz')drawQS()});
   if(qs.length<N)toastL('⚠ បានតែ '+qs.length+'/'+N+' សំណួរ — AI ឥតគិតថ្លៃរវល់/អស់កូតា ('+(ERR?ERR.slice(0,70):'ឆ្លើយមិនគ្រប់')+') · ចុចបង្កើតម្តងទៀតដើម្បីបន្ថែម');
 };
 function showQ(){
@@ -2076,13 +2188,13 @@ function showQ(){
     const n=Q.qs.length;
     if(!Q.fin){Q.fin=1;const d=sd(Q.k);d.scores=[...d.scores,{s:Q.s,n,d:today()}].slice(-20);save(Q.k);qSave(Q.k)}
     z.innerHTML=`<div class="text-center py-5"><p class="text-4xl font-extrabold text-emerald-400">${Q.s}/${n}</p><p class="text-sm text-slate-400 mt-1">បានរក្សាទុកពិន្ទុ ✓</p><button data-a="qclear" class="btn btn-sec mt-3">សំណួរថ្មី</button></div>`;return}
-  z.innerHTML=`<p class="text-xs text-slate-400 mb-1 flex justify-between"><span>សំណួរទី ${Q.i+1}/${Q.qs.length}</span><button data-a="qclear" class="underline">លុបសំណួរនេះ</button></p><p class="font-semibold mb-3">${esc(q.q)}</p>`+q.options.map((o,j)=>`<button data-a="pick" data-v="${j}" class="qo w-full text-left p-3 mb-2 rounded-xl glass-soft text-sm transition">${esc(o)}</button>`).join('')+'<div id="qw"></div>';rm(z);
+  z.innerHTML=`<p class="text-xs text-slate-400 mb-1 flex justify-between"><span>សំណួរទី ${Q.i+1}/${Q.qs.length}</span><button data-a="qclear" class="underline">លុបសំណួរនេះ</button></p><p class="font-semibold mb-3">${esc(fixTex(q.q))}</p>`+q.options.map((o,j)=>`<button data-a="pick" data-v="${j}" class="qo w-full text-left p-3 mb-2 rounded-xl glass-soft text-sm transition">${esc(fixTex(o))}</button>`).join('')+'<div id="qw"></div>';rm(z);
   if(Q.done&&Q.pk!=null)revealQ();
 }
 function revealQ(){
   const q=Q.qs[Q.i],a=+q.answer;
   document.querySelectorAll('.qo').forEach((e,i)=>{if(i==a)e.classList.add('!bg-emerald-600/30','!border-emerald-500');else if(i==Q.pk)e.classList.add('!bg-red-600/30','!border-red-500')});
-  $('#qw').innerHTML=`<p class="text-sm text-slate-300 my-2.5 p-3 rounded-xl bg-slate-900/60">${esc(q.why||'')}</p><button data-a="nx" class="btn w-full">${Q.i+1<Q.qs.length?'សំណួរបន្ទាប់ →':'មើលលទ្ធផល'}</button>`;rm($('#qw'));
+  $('#qw').innerHTML=`<p class="text-sm text-slate-300 my-2.5 p-3 rounded-xl bg-slate-900/60">${esc(fixTex(q.why||''))}</p><button data-a="nx" class="btn w-full">${Q.i+1<Q.qs.length?'សំណួរបន្ទាប់ →':'មើលលទ្ធផល'}</button>`;rm($('#qw'));
 }
 A.pick=j=>{
   if(Q.done)return;Q.done=true;const q=Q.qs[Q.i],a=+q.answer;j=+j;Q.pk=j;
@@ -2091,6 +2203,76 @@ A.pick=j=>{
 };
 A.nx=()=>{Q.i++;Q.done=false;Q.pk=null;qSave(Q.k);showQ()};
 A.qclear=()=>{const k=view;QSES[k]=null;qSave(k);Q=null;quiz()};
+
+// ---------- NAMED SETS: quiz sets and card decks can be renamed, played again and shared with the class ----------
+// Shared sets live in the Firestore collection "sharedSets" (rules in firestore.rules). If the rules are not published yet, or the set is too big,
+// the set is handed over as a small file instead that a classmate imports with «📥».
+const NID=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+const dname=t=>String(t||'').replace(/\s+/g,' ').trim().slice(0,60);
+const defTitle=(top,kd,n)=>dname(top)||((kd=='q'?'សំណួរ ':'ប័ណ្ណ ')+today()+' ('+n+')');
+const safeT=x=>String(x??'').replace(/(?:javascript|vbscript|data)\s*:/gi,'').slice(0,1200).trim(); // text from a classmate is data: no script links
+const cleanQ=a=>(Array.isArray(a)?a:[]).map(x=>({q:safeT(x&&x.q),options:(Array.isArray(x&&x.options)?x.options:[]).slice(0,4).map(safeT),answer:Math.max(0,Math.min(3,Math.floor(+(x&&x.answer))||0)),why:safeT(x&&x.why)})).filter(x=>x.q&&x.options.length==4&&x.options.every(Boolean)).slice(0,80);
+const cleanC=a=>(Array.isArray(a)?a:[]).map(x=>({f:safeT(x&&x.f),b:safeT(x&&x.b)})).filter(x=>x.f&&x.b).slice(0,150);
+const QSETS={},SHC={};
+const qsRef=k=>txtRef(k,'_qsets');
+async function qsLoad(k){if(QSETS[k])return QSETS[k];let a=[];try{const x=await getDoc(qsRef(k));if(x.exists())a=JSON.parse(x.data().j||'[]')}catch(e){}return QSETS[k]=Array.isArray(a)?a:[]}
+const qsSave=k=>setDoc(qsRef(k),{j:JSON.stringify((QSETS[k]||[]).slice(0,30))}).catch(()=>toast('រក្សាទុកមិនបាន'));
+const sbtn=(a,v,ic,t,cl='')=>`<button data-a="${a}" data-v="${v}" title="${t}" aria-label="${t}" class="${cl||'text-slate-300 hover:text-white'}"><i class="fa-solid ${ic}"></i></button>`;
+function drawQS(){
+  const k=view,z=$('#qsw');if(!z)return;const L=QSETS[k]||[];
+  z.innerHTML=L.length?`<details class="mt-3 glass-soft p-3"><summary class="cursor-pointer text-sm font-semibold">📂 ឈុតសំណួររបស់ខ្ញុំ (${L.length})</summary><div class="space-y-2 mt-2.5 max-h-[45vh] overflow-y-auto pr-1">${L.map(x=>`<div class="rounded-xl p-2.5 bg-black/10 text-sm flex items-center justify-between gap-2"><button data-a="qsplay" data-v="${x.id}" class="min-w-0 text-left"><span class="font-semibold break-words">${esc(x.t)}</span><span class="block text-xs text-slate-400">${x.qs.length} សំណួរ · ${esc(x.d||'')}${x.sh?' · 👥 បានចែករំលែក':''}${x.from?' · ពី '+esc(x.from):''} · ចុចដើម្បីធ្វើម្តងទៀត</span></button><span class="flex gap-3.5 shrink-0 text-sm">${sbtn('qsren',x.id,'fa-pen','ប្តូរឈ្មោះ')}${sbtn('qssh',x.id,'fa-share-nodes','ចែករំលែក')}${sbtn('qsdel',x.id,'fa-trash','លុប','text-red-400')}</span></div>`).join('')}</div></details>`:'';
+}
+const qsFind=id=>(QSETS[view]||[]).find(x=>x.id==id);
+A.qsplay=id=>{const x=qsFind(id);if(!x)return;setQ({k:view,qs:x.qs.map(q=>({...q,k:view})),i:0,s:0,sid:id});quiz();$('#qz')?.scrollIntoView({block:'center'})};
+A.qsren=async id=>{const x=qsFind(id);if(!x)return;const n=dname(prompt('ឈ្មោះថ្មីនៃឈុតសំណួរ',x.t));if(!n)return;x.t=n;await qsSave(view);if(x.sh)shPut('q',view,n,x.qs,x,true);drawQS();$('#qsw details')?.setAttribute('open','')};
+A.qssh=async id=>{const x=qsFind(id);if(!x)return;if(await shPut('q',view,x.t,x.qs,x)){await qsSave(view);drawQS();$('#qsw details')?.setAttribute('open','')}};
+A.qsdel=async id=>{const x=qsFind(id);if(!x||!confirm('លុបឈុត «'+x.t+'»?'+(x.sh?' (នឹងឈប់ចែករំលែកក្នុងថ្នាក់ដែរ)':'')))return;if(x.sh)deleteDoc(doc(db,'sharedSets',x.sh)).catch(()=>{});QSETS[view]=QSETS[view].filter(y=>y!==x);await qsSave(view);drawQS()};
+const deckItems=(k,g)=>(sd(k).cards||[]).filter(c=>(c.g||'')==g).map(c=>({f:c.f,b:c.b}));
+const reopenCards=()=>$('#pane details')?.setAttribute('open','');
+A.cdren=async g=>{const d=sd(view),cur=(d.dn||{})[g];if(!cur)return;const n=dname(prompt('ឈ្មោះថ្មីនៃឈុតប័ណ្ណ',cur.t));if(!n)return;cur.t=n;await save(view);if(cur.sh)shPut('c',view,n,deckItems(view,g),cur,true);cards();reopenCards()};
+A.cdsh=async g=>{const d=sd(view);d.dn=d.dn||{};const cur=d.dn[g]=d.dn[g]||{t:'ឈុតប័ណ្ណ'};if(await shPut('c',view,cur.t,deckItems(view,g),cur)){await save(view);cards();reopenCards()}};
+A.cddel=async g=>{const d=sd(view),cur=(d.dn||{})[g];if(!confirm('លុបឈុតប័ណ្ណ «'+(cur?.t||'')+'»?'+(cur?.sh?' (នឹងឈប់ចែករំលែកក្នុងថ្នាក់ដែរ)':'')))return;if(cur?.sh)deleteDoc(doc(db,'sharedSets',cur.sh)).catch(()=>{});d.cards=(d.cards||[]).filter(c=>(c.g||'')!=g);if(d.dn)delete d.dn[g];await save(view);cards();reopenCards()};
+const withTimeout=(p,ms=12000)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),ms))]);
+// put a set into the class library; true = done (library or file). quiet = a rename of a set that is already shared (no message)
+async function shPut(kd,k,t,items,cur,quiet){
+  if(needNet())return false;
+  if(!items.length){toast('ឈុតនេះទទេ');return false}
+  const id=cur.sh||NID(),pl={uid:U.uid,by:dname(ME.profile&&ME.profile.name),cls:CLS(),k,kd,t:dname(t),n:items.length,j:JSON.stringify(items),ts:Date.now()};
+  try{await withTimeout(fsSetDoc(doc(db,'sharedSets',id),pl));cur.sh=id;if(!quiet)toast('📤 បានចែករំលែកឱ្យមិត្តក្នុងថ្នាក់ ✓ — គេឃើញក្នុង «👥 ពីមិត្តក្នុងថ្នាក់»');return true}
+  catch(e){if(quiet)return false;toastL('ចែករំលែកក្នុងថ្នាក់មិនបាន ('+String(e.code||e.message).slice(0,40)+') — ប្រើឯកសារជំនួស');return shFile(pl)}
+}
+async function shFile(pl){
+  const f=new File([JSON.stringify({ngs:1,k:pl.k,kd:pl.kd,t:pl.t,by:pl.by,items:JSON.parse(pl.j)})],pl.t.replace(/[\\/:*?"<>|]+/g,'_')+'.ngs.json',{type:'application/json'});
+  try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'NGS-HUB · '+pl.t});return true}}catch(e){if(e&&e.name=='AbortError')return false}
+  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+  toast('📤 បានទាញយកជាឯកសារ — ផ្ញើឱ្យមិត្តភក្តិ ហើយគេចុច «📥 នាំចូល»');return false;
+}
+async function takeSet(p){
+  const k=p.k,t=dname(p.t)||'ឈុតពីមិត្ត',kd=p.kd=='q'?'q':'c';if(!subj(k))return toast('មិនស្គាល់មុខវិជ្ជា');
+  if(kd=='q'){const qs=cleanQ(p.items);if(!qs.length)return toast('ឈុតនេះទទេ');await qsLoad(k);QSETS[k].unshift({id:NID(),t,d:today(),qs,from:dname(p.by)});await qsSave(k)}
+  else{const cs=cleanC(p.items);if(!cs.length)return toast('ឈុតនេះទទេ');const d=sd(k),g=NID();d.dn={...(d.dn||{}),[g]:{t,from:dname(p.by)}};d.cards=[...(d.cards||[]),...cs.map(c=>({...c,g,box:1,due:today()}))].slice(-1000);await save(k)}
+  toast('💾 បានរក្សាទុក «'+t+'» ក្នុង '+subj(k)[1]+' ✓');
+  if(view==k&&tab==(kd=='q'?'quiz':'cards'))kd=='q'?quiz():cards();
+}
+const shBox=kd=>`<details id="shd" class="mt-3 glass-soft p-3"><summary data-a="shopen" data-v="${kd}" class="cursor-pointer text-sm font-semibold">👥 ${kd=='q'?'សំណួរ':'ប័ណ្ណ'}ពីមិត្តក្នុងថ្នាក់</summary><div id="shl" class="space-y-2 mt-2.5"></div><label class="chip cursor-pointer inline-block mt-2.5 text-xs">📥 នាំចូលឯកសារពីមិត្ត<input id="shf" type="file" accept=".json,application/json" class="hide"></label></details>`;
+const shWire=()=>{const i=$('#shf');if(i)i.onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const p=JSON.parse(await f.text());if(!p||!p.ngs)throw 0;await takeSet({k:p.k,kd:p.kd,t:p.t,by:p.by,items:p.items})}catch(x){toast('ឯកសារនេះមិនមែនជាឈុតរបស់ NGS-HUB ទេ')}}};
+A.shopen=kd=>{if($('#shd')?.open)return;shList(kd)};
+async function shList(kd){
+  const k=view,z=$('#shl');if(!z)return;
+  if(OFFLINE()){z.innerHTML='<p class="text-xs text-slate-400">📴 ត្រូវការអ៊ីនធឺណិត</p>';return}
+  z.innerHTML='<p class="text-xs text-slate-400">កំពុងផ្ទុក…</p>';
+  try{
+    const r=await withTimeout(fsGetDocs(query(collection(db,'sharedSets'),where('cls','==',CLS()),limit(100))));
+    const L=[];r.forEach(d=>{const x=d.data();if(x&&x.k==k&&x.kd==kd&&normCls(x.cls)==CLS())L.push({id:d.id,...x})});L.sort((a,b)=>(b.ts||0)-(a.ts||0));SHC[kd+k]=L;
+    if(view!=k||!$('#shl'))return;
+    $('#shl').innerHTML=L.length?L.map(x=>`<div class="rounded-xl p-2.5 bg-black/10 text-sm flex items-center justify-between gap-2"><div class="min-w-0"><p class="font-semibold break-words">${esc(x.t)}</p><p class="text-xs text-slate-400">${esc(x.by||'មិត្តក្នុងថ្នាក់')} · ${+x.n||0} ${kd=='q'?'សំណួរ':'ប័ណ្ណ'}${x.uid==U.uid?' · របស់ខ្ញុំ':''}</p></div><span class="flex gap-3.5 shrink-0 text-sm">${kd=='q'?sbtn('shplay',x.id,'fa-play','ធ្វើតេស្ត'):''}${sbtn('shsave',x.id,'fa-download','រក្សាទុកក្នុងឈុតរបស់ខ្ញុំ')}${x.uid==U.uid?sbtn('shren',x.id,'fa-pen','ប្តូរឈ្មោះ')+sbtn('shdel',x.id,'fa-trash','ឈប់ចែករំលែក','text-red-400'):''}</span></div>`).join(''):'<p class="text-xs text-slate-400">មិនទាន់មាននរណាចែករំលែកក្នុងមុខវិជ្ជានេះទេ — ចុច 📤 លើឈុតរបស់អ្នក ដើម្បីចែករំលែកមុន។</p>';
+  }catch(e){if($('#shl'))$('#shl').innerHTML='<p class="text-xs text-amber-300">'+(e.code=='permission-denied'?'⚠ មុខងារនេះត្រូវការឲ្យ Admin ដាក់ក្បួន Firestore ថ្មី (firestore.rules) — ឥឡូវអាចប្រើ 📤 ជាឯកសារ និង 📥 នាំចូលជំនួស។':'មិនអាចផ្ទុកបានទេ សូមព្យាយាមម្តងទៀត។')+'</p>'}
+}
+const shGet=id=>(SHC['q'+view]||[]).concat(SHC['c'+view]||[]).find(x=>x.id==id);
+A.shsave=async id=>{const x=shGet(id);if(!x)return;let items;try{items=JSON.parse(x.j)}catch(e){return toast('ឈុតនេះខូច')}await takeSet({k:x.k,kd:x.kd,t:x.t,by:x.by,items})};
+A.shplay=id=>{const x=shGet(id);if(!x)return;let qs;try{qs=cleanQ(JSON.parse(x.j))}catch(e){qs=[]}if(!qs.length)return toast('ឈុតនេះខូច');setQ({k:view,qs:qs.map(q=>({...q,k:view})),i:0,s:0});quiz();$('#qz')?.scrollIntoView({block:'center'})};
+A.shren=async id=>{const x=shGet(id);if(!x||x.uid!=U.uid)return;const n=dname(prompt('ឈ្មោះថ្មី',x.t));if(!n)return;try{await withTimeout(fsSetDoc(doc(db,'sharedSets',id),{uid:x.uid,by:x.by,cls:x.cls,k:x.k,kd:x.kd,t:n,n:x.n,j:x.j,ts:x.ts}));toast('បានប្តូរឈ្មោះ ✓');$('#shd').open=false;shList(x.kd)}catch(e){toast('ប្តូរឈ្មោះមិនបាន')}};
+A.shdel=async id=>{const x=shGet(id);if(!x||x.uid!=U.uid||!confirm('ឈប់ចែករំលែក «'+x.t+'»? (មិនលុបពីឈុតរបស់អ្នកទេ)'))return;try{await withTimeout(deleteDoc(doc(db,'sharedSets',id)));toast('បានឈប់ចែករំលែក');shList(x.kd)}catch(e){toast('លុបមិនបាន')}};
 </script>
 </body>
 </html>

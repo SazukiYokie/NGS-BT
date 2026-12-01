@@ -37,6 +37,24 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Quiz sets and card decks a student shares with the class: every signed-in classmate can read; you can only create, rename or delete your own
+    match /sharedSets/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'by', 'cls', 'k', 'kd', 't', 'n', 'j', 'ts'])
+        && request.resource.data.t is string && request.resource.data.t.size() <= 80
+        && request.resource.data.j is string && request.resource.data.j.size() <= 400000
+        && request.resource.data.kd in ['q', 'c'];
+      allow update: if signedIn()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'by', 'cls', 'k', 'kd', 't', 'n', 'j', 'ts'])
+        && request.resource.data.t is string && request.resource.data.t.size() <= 80
+        && request.resource.data.j is string && request.resource.data.j.size() <= 400000;
+      allow delete: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+    }
+
     // Shared class AI keys: everyone signed in can read; only YOUR account can change them
     match /config/{doc} {
       allow read: if signedIn();
