@@ -1281,7 +1281,25 @@ function md(t){
 }
 // KaTeX settings shared by the app and the print window: all four delimiters the AI uses ($$ \[ \( $) + a few commands the bundled KaTeX 0.16.9 does not know
 const KOPT={delimiters:[{left:'$$',right:'$$',display:true},{left:'\\[',right:'\\]',display:true},{left:'\\(',right:'\\)',display:false},{left:'$',right:'$',display:false}],throwOnError:false,macros:{'\\cdotp':'\\mathpunct{\\cdot}','\\textdegree':'^{\\circ}','\\textcelsius':'^{\\circ}\\mathrm{C}','\\upmu':'\\mu','\\micro':'\\mu','\\ohm':'\\Omega','\\angstrom':'\\mathrm{\\mathring{A}}'}};
-const rm=el=>{try{renderMathInElement(el,{...KOPT,macros:{...KOPT.macros}})}catch(e){}};
+// last safety net: a formula KaTeX still cannot read is shown as calm plain text (H₂O → ZnCl₂(aq)), never as red source code
+const subSup=(x,up)=>{const A=up?'⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁽⁾⁼':'₀₁₂₃₄₅₆₇₈₉₊₋₍₎₌',B='0123456789+-()=';return [...x].every(c=>B.includes(c))?[...x].map(c=>A[B.indexOf(c)]).join(''):(up?'^':'_')+x};
+function plainTex(t){
+  return String(t).replace(/\\[,;!]/g,' ').replace(/\\q?quad\b/g,' ').replace(/\\(?:displaystyle|mathrm|mathbf|mathit|textbf|textrm|text|rm|left|right|boldsymbol)\b/g,'')
+    .replace(/\\(?:rightleftharpoons|rightleftarrows|leftrightharpoons)\b/g,'⇌').replace(/\\(?:rightarrow|longrightarrow|to)\b/g,'→').replace(/\\leftrightarrow\b/g,'↔').replace(/\\cdotp?\b/g,'·').replace(/\\times\b/g,'×').replace(/\\circ\b/g,'°').replace(/\\Delta\b/g,'Δ').replace(/\\approx\b/g,'≈').replace(/\\leq?\b/g,'≤').replace(/\\geq?\b/g,'≥').replace(/\\pm\b/g,'±').replace(/\\infty\b/g,'∞')
+    .replace(/\\d?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g,'($1)/($2)').replace(/\\sqrt\s*\{([^{}]*)\}/g,'√($1)')
+    .replace(/_\{?\((s|l|g|aq)\)\}?/g,'($1)')
+    .replace(/_\{([^{}]*)\}|_([A-Za-z0-9+\-])/g,(m,a,b)=>subSup(a??b,0)).replace(/\^\{([^{}]*)\}|\^([A-Za-z0-9+\-])/g,(m,a,b)=>subSup(a??b,1))
+    .replace(/\\[a-zA-Z]+/g,'').replace(/[{}]/g,'').replace(/\s+/g,' ').trim();
+}
+const rm=el=>{
+  try{renderMathInElement(el,{...KOPT,throwOnError:true,errorCallback:()=>{},macros:{...KOPT.macros}})}catch(e){} // a formula KaTeX refuses stays as text (with its $ marks) instead of turning red
+  try{
+    const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement&&!n.parentElement.closest('.katex,script,style,textarea')&&/\$|\\\(|\\\[/.test(n.nodeValue)?1:2}),L=[];
+    while(w.nextNode())L.push(w.currentNode);
+    L.forEach(n=>{n.nodeValue=n.nodeValue.replace(/\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$|\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\]/g,(m,a,b,c,d)=>plainTex(a||b||c||d||''))});
+  }catch(e){}
+  try{el.querySelectorAll('.katex-error').forEach(x=>{const sp=document.createElement('span');sp.textContent=plainTex(x.textContent);x.replaceWith(sp)})}catch(e){}
+};
 
 const bub=(m,i)=>m.role=='user'
   ?`<div class="ml-10 rounded-2xl rounded-br-sm p-3.5 text-sm leading-relaxed bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow">${m.imgs?.length?`<div class="flex flex-wrap gap-1.5 mb-2">${m.imgs.map((t,j)=>`<button data-a="cimg" data-v="${i}|${j}" class="block rounded-xl overflow-hidden border border-white/25" aria-label="មើលរូបធំ"><img src="${t}" alt="" class="block ${m.imgs.length==1?'h-40':'h-24'} w-auto max-w-[12rem] object-cover"></button>`).join('')}</div>`:m.ni?`<p class="text-xs opacity-80 mb-1">📷 ${m.ni} រូប</p>`:''}${esc(m.content)}</div>`
@@ -1386,13 +1404,14 @@ A.cpmsg=i=>{const t=cleanAI(chat[ck(view)]?.[i]?.content||'');navigator.clipboar
 A.svnote=async i=>{const t=cleanAI(chat[ck(view)]?.[i]?.content||'');if(!t)return;const d=sd(view);d.nl=d.nl||[];d.nl.push({id:Date.now().toString(36),t:'💬 '+(h=>h.length>60?h.slice(0,60)+'…':h)(t.replace(/[#*$\\>`_|]/g,'').split('\n').map(x=>x.replace(/^[-\s]+/,'').trim()).find(x=>x.length>2)||'ចម្លើយ AI'),b:t,md:1,d:today(),ts:Date.now(),pin:0});await save(view);toast('បានរក្សាទុកក្នុងកំណត់ត្រា ✓')};
 A.svmsg=async i=>{if(!SCI.has(view))return A.svnote(i);const t=cleanAI(chat[ck(view)]?.[i]?.content||'');if(!t)return;fL(view).push({t:'💬 '+t.replace(/[#*$\\]/g,'').trim().split('\n')[0].slice(0,40),b:t});FSEL[view]='';await save(view);toast('បានរក្សាទុកក្នុងរូបមន្ត ✓ (ផ្នែក «ទូទៅ»)')};
 // Reads each photo into plain text with the picture model (small request: only the picture + a short instruction). '' = could not read it.
+let PHERR='';
 async function readPhotos(imgs){
-  const out=[];
+  const out=[];PHERR='';
   for(let j=0;j<imgs.length;j++){
     prog('📖 កំពុងអានរូប'+(imgs.length>1?'ទី '+(j+1)+'/'+imgs.length:'')+'…');
     const go=mt=>ask([{role:'system',content:'You are an exact transcriber of school exercise sheets (Cambodian Grade 12: Khmer, English, maths, physics, chemistry, biology). Copy ALL the printed and handwritten text of the photo exactly as written: question numbers, lettered parts (ក. ខ. គ. ឃ. or a. b. c.), Khmer words, numbers, units and every formula. Write chemical formulas and ions with Unicode subscripts and superscripts (H₂O₂, MnO₄⁻, Fe³⁺, E° = 0.77 V) and reactions with arrows (→, ⇌); if a catalyst or condition is written above or below an arrow, put it in square brackets after the arrow, like → [Pt(s)]. Ignore blank answer lines, page headers, footers and page numbers. Never solve, translate, explain or add anything. Write only Khmer, English, digits and symbols: never Chinese, Thai or Lao letters.'},{role:'user',content:[{type:'text',text:'Transcribe this exercise photo.'},{type:'image_url',image_url:{url:imgs[j].u}}]}],false,true,null,undefined,{mt,budget:100000,maxWait:60000,patient:true});
     let r=await go(1700);if(r&&LASTCUT){const r2=await go(3400);if(r2&&r2.length>r.length)r=r2} // a long page: the first answer stopped at the limit, so ask again with room
-    out.push(r&&r.trim().length>8?r.trim():'');
+    out.push(r&&r.trim().length>8?r.trim():'');if(!out[j])PHERR=ERR||'';
   }
   return out;
 }
@@ -1430,7 +1449,7 @@ A.send=async()=>{
     if(txs.some(Boolean)){
       const outs=[];
       for(let j=0;j<imgs.length;j++){
-        if(!txs[j]){outs.push((k=='eng'?'⚠ Photo ':'⚠ រូបទី ')+(j+1)+(k=='eng'?' could not be read — please send a clearer photo.':' អានមិនបានទេ — សូមថតម្តងទៀតឱ្យច្បាស់។'));continue}
+        if(!txs[j]){outs.push((k=='eng'?'⚠ Photo ':'⚠ រូបទី ')+(j+1)+(k=='eng'?' could not be read — please send a clearer photo.':' អានមិនបានទេ — សូមថតម្តងទៀតឱ្យច្បាស់ ឬរង់ចាំបន្តិច'+(PHERR?' ('+String(PHERR).slice(0,90)+')':'')+'។'));continue}
         prog((k=='eng'?'🧠 Solving photo ':'🧠 កំពុងស្រាយរូបទី ')+(j+1)+'/'+imgs.length+'…');
         const cx=await getSrc(k,srcOf(k),(q+' '+txs[j]).slice(0,2200));allSrc.push(...LASTSRC);
         const sm=mkSM(cx);sm[0].content+=' The exercise below was transcribed from the student\'s photo by a reading tool, so it may contain small reading errors (subscripts, charges, Khmer spelling): interpret formulas sensibly (for example "MnO4-" means MnO₄⁻) but never change the question. Answer EVERY numbered question and EVERY lettered part (ក. ខ. គ. ឃ.) in order, and make each answer address exactly what that part asks. Use the definitions, method and notation of the student\'s course excerpts first.';
