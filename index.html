@@ -179,7 +179,7 @@ html.light ::selection{background:rgba(59,130,246,.25)}
         <div class="text-base leading-none">NGS-HUB</div>
         <span class="block text-[11px] font-normal text-slate-400 mt-1">ថ្នាក់រៀន</span>
       </div>
-      <button id="thm" class="thm ml-auto" aria-label="ប្តូរពន្លឺ / ងងឹត" title="ពន្លឺ / ងងឹត"><i data-themeicon class="fa-solid fa-sun"></i></button>
+      <button id="pmb" class="thm ml-auto mr-1.5" style="color:#fb7185" aria-label="ម៉ោងផ្តោតសិក្សា (Pomodoro)" title="ម៉ោងផ្តោតសិក្សា (Pomodoro)">🍅</button><button id="thm" class="thm" aria-label="ប្តូរពន្លឺ / ងងឹត" title="ពន្លឺ / ងងឹត"><i data-themeicon class="fa-solid fa-sun"></i></button>
     </div>
     <nav id="nav" class="p-2.5 space-y-1 overflow-y-auto flex-1 noscroll"></nav>
     <button id="prof" class="mx-2.5 mt-2 p-2.5 rounded-xl flex items-center gap-2.5 text-left hover:bg-slate-800/70 transition"></button>
@@ -194,6 +194,7 @@ html.light ::selection{background:rgba(59,130,246,.25)}
         <span id="ttl" class="font-bold text-sm truncate">ទំព័រដើម</span>
       </div>
       <div class="flex items-center gap-2">
+        <button id="pmb2" class="thm" style="height:2rem;min-width:2rem;font-size:.8rem;color:#fb7185" aria-label="ម៉ោងផ្តោតសិក្សា (Pomodoro)">🍅</button>
         <button id="thm2" class="thm" style="width:2rem;height:2rem" aria-label="ប្តូរពន្លឺ / ងងឹត"><i data-themeicon class="fa-solid fa-sun text-sm"></i></button>
         <button id="mprof" class="flex items-center gap-1.5 text-xs text-slate-300 bg-slate-800/70 px-2.5 py-1.5 rounded-full">
           <i class="fa-solid fa-user-gear text-purple-300"></i><span>ប្រវត្តិរូប</span>
@@ -349,11 +350,11 @@ async function streak(){
 
 onAuthStateChanged(auth,async u=>{
   U=u;$('#auth').classList.toggle('hide',!!u);$('#app').classList.toggle('hide',!u);
-  if(!u){D={};chat={};if(TM){clearInterval(TM.iv);TM=null}if(X){clearInterval(X.iv);X=null;$('#xo')?.remove()}return}
+  if(!u){PMLOAD=false;D={};chat={};if(TM){clearInterval(TM.iv);TM=null}if(X){clearInterval(X.iv);X=null;$('#xo')?.remove()}return}
   try{(await getDocs(collection(db,'users',u.uid,'subjects'))).forEach(d=>{D[d.id]={...sd(d.id),...d.data()};D[d.id].files=(D[d.id].files||[]).map(f=>f.tag=='សៀវភៅគោល'?{...f,tag:'មេរៀន'}:f);if(D[d.id].cards?.length){let ch=0;D[d.id].cards=D[d.id].cards.map(c=>{const f=unang(c.f),b=unang(c.b);if(f===c.f&&b===c.b)return c;ch++;return{...c,f,b}});if(ch)setTimeout(()=>save(d.id),2500)}}); // the removed 'textbook' tag: such files go back to Lessons so they never disappear
   streakN=await streak()}catch(e){toast('មិនអាចផ្ទុកទិន្នន័យ៖ '+(e.code||''))}
   try{const c=await getDoc(doc(db,'config','ai'));if(c.exists())KEYS={...c.data()}}catch(e){}
-  applyClass();pbtn();syncPub();
+  applyClass();pbtn();syncPub();pmInit();
   if(ME.profile?.name&&CLS())go('dash');else{go('profile');toast(ME.profile?.name?'សូមបញ្ចូលថ្នាក់រៀនរបស់អ្នកជាមុនសិន 👋':'សូមស្វាគមន៍! សូមកំណត់ឈ្មោះ និងថ្នាក់រៀនរបស់អ្នកជាមុនសិន 👋')}
 });
 
@@ -794,14 +795,47 @@ async function getFileBlob(k,f){
 }
 // ---------- IN-APP FILE VIEWER ----------
 let FVT=0,FVB=null,FVU=[];
-function fvClose(){FVT++;FVU.forEach(u=>URL.revokeObjectURL(u));FVU=[];FVB=null;$('#fv')?.remove()}
+function fvClose(){FVSEL='';FVBD=0;FVID='';FVT++;FVU.forEach(u=>URL.revokeObjectURL(u));FVU=[];FVB=null;$('#fv')?.remove()}
 function fvOpen(title,h,dl){
   let o=$('#fv');
-  if(!o){o=document.createElement('div');o.id='fv';o.className='fixed inset-0 z-50 overflow-y-auto ovbg';document.body.appendChild(o);
-    o.onclick=e=>{const a=e.target.closest('[data-fv]');if(!a)return;if(a.dataset.fv=='x')fvClose();else if(a.dataset.fv=='pd')A.hpdel(a.dataset.v);else if(a.dataset.fv=='dl'&&FVB){const l=document.createElement('a');l.href=URL.createObjectURL(FVB);l.download=FVB.name||'file';l.click();setTimeout(()=>URL.revokeObjectURL(l.href),4000)}}}
-  o.innerHTML=`<div class="sticky top-0 z-10 ovbg border-b border-slate-700/40"><div class="max-w-3xl mx-auto flex items-center gap-2 px-4 py-2.5"><b class="text-sm truncate flex-1">${esc(title)}</b>${dl?'<button data-fv="dl" class="text-blue-300 px-2 py-1" title="ទាញយក"><i class="fa-solid fa-download"></i></button>':''}<button data-fv="x" class="btn btn-sec px-3 py-1.5" aria-label="បិទ"><i class="fa-solid fa-xmark"></i></button></div></div><div id="fvb" class="max-w-3xl mx-auto px-4 py-4">${h}</div>`;
+  if(!o){o=document.createElement('div');o.id='fv';o.className='fixed inset-0 z-50 overflow-y-auto ovbg';document.body.appendChild(o);o.addEventListener('pointerdown',e=>{if(e.target.closest('#fvsel'))FVBD=1});o.addEventListener('mousedown',e=>{if(e.target.closest('#fvsel'))e.preventDefault()});
+    o.onclick=e=>{const sa=e.target.closest('[data-fs]');if(sa){fvAct(sa.dataset.fs);return}const a=e.target.closest('[data-fv]');if(!a)return;if(a.dataset.fv=='tx')fvTx(a);else if(a.dataset.fv=='x')fvClose();else if(a.dataset.fv=='pd')A.hpdel(a.dataset.v);else if(a.dataset.fv=='dl'&&FVB){const l=document.createElement('a');l.href=URL.createObjectURL(FVB);l.download=FVB.name||'file';l.click();setTimeout(()=>URL.revokeObjectURL(l.href),4000)}}}
+  o.innerHTML=`<div class="sticky top-0 z-10 ovbg border-b border-slate-700/40"><div class="max-w-3xl mx-auto flex items-center gap-2 px-4 py-2.5"><b class="text-sm truncate flex-1">${esc(title)}</b>${dl?'<button data-fv="dl" class="text-blue-300 px-2 py-1" title="ទាញយក"><i class="fa-solid fa-download"></i></button>':''}<button data-fv="x" class="btn btn-sec px-3 py-1.5" aria-label="បិទ"><i class="fa-solid fa-xmark"></i></button></div></div><div id="fvb" class="max-w-3xl mx-auto px-4 py-4">${h}</div>${FVBAR}`;
 }
 addEventListener('keydown',e=>{if(e.key=='Escape'&&$('#fv'))fvClose()});
+// ---------- SELECT TEXT IN THE FILE VIEWER → ask the AI / make cards / keep as a note / similar exercises ----------
+let FVSEL='',FVBD=0,FVID='',FVK='';
+const FVBAR=`<div id="fvsel" class="hide" style="position:fixed;left:8px;right:8px;bottom:14px;z-index:60;display:flex;justify-content:center;pointer-events:none"><div class="glass rounded-2xl shadow-xl flex flex-wrap items-center justify-center gap-1.5 p-2" style="pointer-events:auto;max-width:100%"><span class="text-[11px] text-slate-400 px-1">✂️ <b class="fvn"></b></span><button data-fs="ask" class="chip">💬 សួរ AI</button><button data-fs="card" class="chip">🃏 ប័ណ្ណ</button><button data-fs="note" class="chip">📝 កំណត់ត្រា</button><button data-fs="sim" class="chip">🔁 លំហាត់ស្រដៀង</button></div></div>`;
+const SELHINT='<p class="text-[11px] text-slate-400 mb-2">ជ្រើសអត្ថបទ (សង្កត់ឱ្យជាប់ ហើយអូស) ដើម្បីសួរ AI ធ្វើប័ណ្ណ ទុកក្នុងកំណត់ត្រា ឬធ្វើលំហាត់ស្រដៀងគ្នា</p>';
+const fvTg=f=>f.n>0?`<div class="flex flex-wrap items-center gap-2 mb-3"><button data-fv="tx" class="chip">📝 <span>មើលជាអត្ថបទ (ជ្រើសបាន)</span></button><span class="text-[11px] text-slate-400">ជ្រើសអត្ថបទ ដើម្បីសួរ AI ធ្វើប័ណ្ណ ឬទុកក្នុងកំណត់ត្រា</span></div>`:'';
+const fvTxt=t=>String(t).slice(0,80000).split(/(--- ទំព័រ \d+ ---)/).map(p=>/^--- ទំព័រ \d+ ---$/.test(p)?`<span class="block text-[11px] text-slate-500 mt-3 mb-1 select-none">${esc(p.replace(/-/g,'').trim())}</span>`:esc(p)).join('');
+async function fvTx(btn){
+  const o=$('#fvo'),t=$('#fvt');if(!o||!t)return;const show=t.classList.contains('hide'),id=FVID,k=FVK;
+  if(show&&!t.dataset.l){
+    t.dataset.l='1';t.innerHTML='<p class="text-sm text-slate-400 py-8 text-center animate-pulse">កំពុងផ្ទុកអត្ថបទ…</p>';
+    let x=TXT[id];if(x==null){try{const r=await getDoc(txtRef(k,id));x=TXT[id]=r.exists()?r.data().t:''}catch(e){x=''}}
+    if(FVID!==id||!$('#fvt'))return;
+    t.innerHTML=x?SELHINT+`<div class="glass-soft p-4 text-sm leading-relaxed whitespace-pre-wrap break-words">${fvTxt(x)}</div>`:'<p class="text-sm text-slate-400 py-10 text-center">គ្មានអត្ថបទសម្រាប់បង្ហាញ</p>';
+  }
+  o.classList.toggle('hide',show);t.classList.toggle('hide',!show);
+  const sp=btn.querySelector('span');if(sp)sp.textContent=show?'មើលឯកសារដើម':'មើលជាអត្ថបទ (ជ្រើសបាន)';
+}
+function fvSelBar(){
+  const bar=$('#fvsel');if(!bar)return;const s=getSelection(),raw=s&&!s.isCollapsed?s.toString():'',n=s&&s.anchorNode,el=n&&(n.nodeType==1?n:n.parentElement),inside=!!(el&&$('#fvb')?.contains(el));
+  if(raw.replace(/\s+/g,' ').trim().length>=4&&inside){FVSEL=raw.replace(/[ \t]+/g,' ').replace(/\n{3,}/g,'\n\n').trim().slice(0,2500);bar.querySelector('.fvn').textContent=FVSEL.length+' តួ';bar.classList.remove('hide')}
+  else if(!FVBD)bar.classList.add('hide');
+}
+document.addEventListener('selectionchange',()=>{if(!$('#fv'))return;clearTimeout(fvSelBar.t);fvSelBar.t=setTimeout(fvSelBar,160)});
+function fvAct(a){
+  const t=FVSEL.trim(),k=FVK||view;FVBD=0;if(!t)return;const ttl='✂️ '+t.replace(/\s+/g,' ').slice(0,32);
+  try{getSelection()?.removeAllRanges()}catch(e){}
+  if(a=='note'){const d=sd(k);d.nl=d.nl||[];d.nl.push({id:Date.now().toString(36),t:ttl,b:t,d:today(),ts:Date.now(),pin:0});save(k);$('#fvsel')?.classList.add('hide');toast('📝 បានទុកក្នុងកំណត់ត្រា ✓');return}
+  fvClose();
+  if(a=='ask'){tab='ai';render();const ci=$('#ci');if(ci){ci.value=TT('សូមពន្យល់អត្ថបទនេះឱ្យងាយយល់ ហើយលើកឧទាហរណ៍៖ «'+t.slice(0,1500)+'»','Please explain this text simply and give an example: "'+t.slice(0,1500)+'"');A.send()}}
+  else if(a=='card')txt2cards(k,t,ttl,Math.max(2,Math.min(8,Math.round(t.length/220))));
+  else if(a=='sim')mkSim(k,t,ttl.slice(2));
+}
+
 async function fvPdf(b,box,tk){
   const pdf=await pdfjsLib.getDocument({data:await b.arrayBuffer()}).promise,N=pdf.numPages,W=Math.min(box.clientWidth||700,900),dpr=Math.min(devicePixelRatio||1,2);
   for(let i=1;i<=Math.min(N,60);i++){
@@ -814,12 +848,12 @@ async function fvPdf(b,box,tk){
 }
 A.open=async id=>{
   const k=view,f=sd(k).files.find(x=>x.id==id);if(!f)return;
-  const tk=++FVT;fvOpen(f.name,'<p class="text-sm text-slate-400 py-12 text-center animate-pulse">កំពុងបើក…</p>',false);
+  FVID=id;FVK=k;const tk=++FVT;fvOpen(f.name,'<p class="text-sm text-slate-400 py-12 text-center animate-pulse">កំពុងបើក…</p>',false);
   const b=await getFileBlob(k,f);if(tk!==FVT)return;FVB=b||null;
   const type=(b&&b.type)||f.ct||'',nm=f.name.toLowerCase(),isPdf=/pdf/.test(type)||nm.endsWith('.pdf'),isImg=/^image\//.test(type)||/\.(jpe?g|png|webp|gif)$/.test(nm);
-  if(b&&isImg){const u=URL.createObjectURL(b);FVU.push(u);fvOpen(f.name,`<img src="${u}" alt="" class="w-full rounded-xl">`,true);return}
+  if(b&&isImg){const u=URL.createObjectURL(b);FVU.push(u);fvOpen(f.name,fvTg(f)+`<div id="fvo"><img src="${u}" alt="" class="w-full rounded-xl"></div><div id="fvt" class="hide"></div>`,true);return}
   if(b&&isPdf){
-    fvOpen(f.name,'<div id="fvp" class="space-y-3"></div><p id="fvs" class="text-xs text-slate-400 text-center py-2 animate-pulse">កំពុងគូរទំព័រ…</p>',true);
+    fvOpen(f.name,fvTg(f)+'<div id="fvo"><div id="fvp" class="space-y-3"></div><p id="fvs" class="text-xs text-slate-400 text-center py-2 animate-pulse">កំពុងគូរទំព័រ…</p></div><div id="fvt" class="hide"></div>',true);
     try{await fvPdf(b,$('#fvp'),tk);$('#fvs')?.remove()}catch(e){if(tk===FVT&&$('#fvb'))$('#fvb').innerHTML='<p class="text-sm text-amber-300 py-8 text-center">មិនអាចបង្ហាញ PDF នេះបានទេ។ សូមទាញយកដើម្បីបើកក្នុងកម្មវិធីផ្សេង។</p>'}
     return;
   }
@@ -827,7 +861,7 @@ A.open=async id=>{
   if(!t&&b){try{t=(await extract(b)).trim()}catch(e){}}
   if(tk!==FVT)return;
   const warn=b?'':`<div class="rounded-xl p-3 text-xs bg-amber-500/10 border border-amber-500/30 text-amber-300 mb-3">${f.cl===-1?'ឯកសារនេះធំជាង 2.5MB ដូច្នេះរក្សាទុកតែលើឧបករណ៍ដែលបានផ្ទុកឡើង។':'ឯកសារដើមមិនទាន់មាននៅលើឧបករណ៍នេះ។'} នេះជាអត្ថបទដែល AI បានអាន។</div>`;
-  fvOpen(f.name,warn+(t?`<div class="glass-soft p-4 text-sm leading-relaxed whitespace-pre-wrap break-words">${esc(t.slice(0,80000))}</div>`:'<p class="text-sm text-slate-400 py-10 text-center">គ្មានអត្ថបទសម្រាប់បង្ហាញ — AI មិនទាន់អានឯកសារនេះទេ។</p>'),!!b);
+  fvOpen(f.name,warn+(t?SELHINT+`<div class="glass-soft p-4 text-sm leading-relaxed whitespace-pre-wrap break-words">${esc(t.slice(0,80000))}</div>`:'<p class="text-sm text-slate-400 py-10 text-center">គ្មានអត្ថបទសម្រាប់បង្ហាញ — AI មិនទាន់អានឯកសារនេះទេ។</p>'),!!b);
 };
 async function upload(e){
   const k=view,d=sd(k),tag=$('#tag').value,ids=[];let n=0;
@@ -865,7 +899,7 @@ function nlist(){
   // AI answers saved earlier in a subject that has no formulas tab were stuck in the hidden formulas list: move them into notes.
   if(!SCI.has(k)){const st=(d.forms||[]).filter(x=>String(x.t||'').startsWith('💬 '));if(st.length){d.nl=d.nl||[];st.forEach((x,j)=>d.nl.push({id:'m'+Date.now().toString(36)+j,t:x.t,b:x.b,md:1,d:today(),ts:Date.now()+j,pin:0}));d.forms=d.forms.filter(x=>!st.includes(x));save(k)}}
   const nl=(d.nl||[]).slice().sort((a,b)=>(b.pin||0)-(a.pin||0)||(b.ts||0)-(a.ts||0));
-  $('#pane').innerHTML=`<div class="space-y-2 mb-4"><input id="nt" class="inp" placeholder="ចំណងជើង (មិនបង្ខំ)">${SCI.has(k)?symRow():''}<textarea id="nb" class="inp" rows="5" placeholder="សរសេរកំណត់ត្រារបស់អ្នកនៅទីនេះ…"></textarea><div class="flex gap-2"><button data-a="nsave" class="btn flex-1"><i class="fa-solid fa-paper-plane"></i>ចុះផ្សាយ</button><button data-a="nclr" class="btn btn-sec">សម្អាត</button><label class="btn btn-sec cursor-pointer whitespace-nowrap" title="ថតកំណត់ត្រាសរសេរដៃ ឱ្យ AI វាយឱ្យ"><i class="fa-solid fa-camera"></i>ថត→វាយ<input id="nph" type="file" accept="image/*" multiple class="hide"></label>${nl.length?'<button data-a="nprint" class="btn btn-sec" title="បោះពុម្ព / PDF"><i class="fa-solid fa-print"></i></button>':''}</div></div><p class="text-xs text-slate-400 mb-2">កំណត់ត្រារបស់ខ្ញុំ ${nl.length}</p>`+(nl.length?nl.map(n=>`<div class="glass-soft p-3.5 mb-2.5"><div class="flex items-start justify-between gap-2"><p class="font-semibold text-sm">${n.pin?'📌 ':''}${esc(n.t||'កំណត់ត្រា')}</p><span class="text-[10px] text-slate-500 whitespace-nowrap">${n.d||''}</span></div>${n.md?`<div class="md text-sm text-slate-200 mt-1.5 break-words">${md(n.b||'')}</div>`:`<p class="text-sm text-slate-200 mt-1.5 whitespace-pre-wrap break-words">${esc(n.b||'')}</p>`}<div class="flex flex-wrap gap-3 text-xs mt-2.5"><button data-a="nedit" data-v="${n.id}" class="text-blue-300 hover:underline">កែសម្រួល</button><button data-a="npin" data-v="${n.id}" class="text-amber-300 hover:underline">${n.pin?'ដកខ្ទាស់':'ខ្ទាស់'}</button><button data-a="ncopy" data-v="${n.id}" class="text-slate-300 hover:underline">ចម្លង</button><button data-a="nshare" data-v="${n.id}" class="text-sky-300 hover:underline">ចែករំលែក</button><button data-a="ndel" data-v="${n.id}" class="text-red-400 hover:underline">លុប</button></div></div>`).join(''):'<p class="text-sm text-slate-400 text-center py-6">មិនទាន់មានកំណត់ត្រាទេ។ សរសេរខាងលើ ហើយចុច «ចុះផ្សាយ»។</p>');rm($('#pane'));
+  $('#pane').innerHTML=`<div class="space-y-2 mb-4"><input id="nt" class="inp" placeholder="ចំណងជើង (មិនបង្ខំ)">${SCI.has(k)?symRow():''}<textarea id="nb" class="inp" rows="5" placeholder="សរសេរកំណត់ត្រារបស់អ្នកនៅទីនេះ…"></textarea><div class="flex gap-2"><button data-a="nsave" class="btn flex-1"><i class="fa-solid fa-paper-plane"></i>ចុះផ្សាយ</button><button data-a="nclr" class="btn btn-sec">សម្អាត</button><label class="btn btn-sec cursor-pointer whitespace-nowrap" title="ថតកំណត់ត្រាសរសេរដៃ ឱ្យ AI វាយឱ្យ"><i class="fa-solid fa-camera"></i>ថត→វាយ<input id="nph" type="file" accept="image/*" multiple class="hide"></label>${nl.length?'<button data-a="nprint" class="btn btn-sec" title="បោះពុម្ព / PDF"><i class="fa-solid fa-print"></i></button>':''}</div></div>${vsPanel(k)}<p class="text-xs text-slate-400 mb-2">កំណត់ត្រារបស់ខ្ញុំ ${nl.length}</p>`+(nl.length?nl.map(n=>`<div class="glass-soft p-3.5 mb-2.5"><div class="flex items-start justify-between gap-2"><p class="font-semibold text-sm">${n.pin?'📌 ':''}${esc(n.t||'កំណត់ត្រា')}</p><span class="text-[10px] text-slate-500 whitespace-nowrap">${n.d||''}</span></div>${n.md?`<div class="md text-sm text-slate-200 mt-1.5 break-words">${md(n.b||'')}</div>`:`<p class="text-sm text-slate-200 mt-1.5 whitespace-pre-wrap break-words">${esc(n.b||'')}</p>`}<div class="flex flex-wrap gap-3 text-xs mt-2.5"><button data-a="nedit" data-v="${n.id}" class="text-blue-300 hover:underline">កែសម្រួល</button><button data-a="npin" data-v="${n.id}" class="text-amber-300 hover:underline">${n.pin?'ដកខ្ទាស់':'ខ្ទាស់'}</button><button data-a="ncopy" data-v="${n.id}" class="text-slate-300 hover:underline">ចម្លង</button><button data-a="nshare" data-v="${n.id}" class="text-sky-300 hover:underline">ចែករំលែក</button><button data-a="ndel" data-v="${n.id}" class="text-red-400 hover:underline">លុប</button></div></div>`).join(''):'<p class="text-sm text-slate-400 text-center py-6">មិនទាន់មានកំណត់ត្រាទេ។ សរសេរខាងលើ ហើយចុច «ចុះផ្សាយ»។</p>');rm($('#pane'));
   $('#nph').onchange=async e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)await nPhoto(fs)};
 }
 // photos of handwritten (or printed) notes -> the picture model copies the text -> the text model tidies it into Markdown notes with formulas; the student checks it in the editor before saving
@@ -929,7 +963,7 @@ A.wkq=i=>{const it=(sd(view).wk?.items||[])[+i];if(!it)return;QOPT[view]={t:it.t
 A.wksv=async()=>{const d=sd(view),w=d.wk;if(!w)return;d.nl=d.nl||[];d.nl.push({id:Date.now().toString(36),t:'📊 ចំណុចខ្សោយ '+w.d,b:(w.sum?w.sum+'\n\n':'')+(w.items||[]).map((x,i)=>`**${i+1}. ${x.t}**${x.n?' (ខុស '+x.n+')':''}\n- ✗ ${x.w}\n- 📖 ${x.r}`).join('\n\n'),md:1,d:today(),ts:Date.now(),pin:0});await save(view);toast('បានរក្សាទុកក្នុងកំណត់ត្រា ✓')};
 function mist(){
   const k=view,m=(sd(k).mist||[]).slice().reverse(),anyTp=m.some(x=>x.tp),NG='មិនទាន់ដាក់ក្រុម';
-  const card=x=>`<div class="glass-soft p-3.5 mb-2.5"><p class="text-sm font-medium mb-2">${esc(x.q)}</p><div class="text-xs space-y-1 mb-2">${mistMine(x)!==''?`<p class="text-red-300">✗ ចម្លើយរបស់ខ្ញុំ៖ ${esc(mistMine(x))}</p>`:''}<p class="text-emerald-300">✓ ចម្លើយត្រឹមត្រូវ៖ ${esc(mistOk(x))}</p></div><div class="flex gap-3 text-xs"><button data-a="mask" data-v="${x.i}" class="text-blue-300 hover:underline"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>ពន្យល់ពីហេតុផល</button><button data-a="mdel" data-v="${x.i}" class="text-slate-400 hover:text-red-400">លុប</button></div></div>`;
+  const card=x=>`<div class="glass-soft p-3.5 mb-2.5"><p class="text-sm font-medium mb-2">${esc(x.q)}</p><div class="text-xs space-y-1 mb-2">${mistMine(x)!==''?`<p class="text-red-300">✗ ចម្លើយរបស់ខ្ញុំ៖ ${esc(mistMine(x))}</p>`:''}<p class="text-emerald-300">✓ ចម្លើយត្រឹមត្រូវ៖ ${esc(mistOk(x))}</p></div><div class="flex gap-3 text-xs"><button data-a="mask" data-v="${x.i}" class="text-blue-300 hover:underline"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>ពន្យល់ពីហេតុផល</button><button data-a="msim2" data-v="${x.i}" class="text-emerald-300 hover:underline">🔁 លំហាត់ស្រដៀង</button><button data-a="mdel" data-v="${x.i}" class="text-slate-400 hover:text-red-400">លុប</button></div></div>`;
   let body;
   if(!m.length)body='<p class="text-sm text-slate-400 text-center py-8">មិនទាន់មានកំហុសទេ 🎉 ធ្វើសំណួរ ហើយចម្លើយខុសនឹងមកទីនេះដោយស្វ័យប្រវត្តិ។</p>';
   else if(anyTp){const gr={};m.forEach(x=>{const g=x.tp||NG;(gr[g]=gr[g]||[]).push(x)});body=Object.entries(gr).sort((a,b)=>b[1].length-a[1].length).map(([g,a])=>`<div class="flex items-center justify-between mt-3 mb-1.5"><p class="text-sm font-bold text-blue-300">🗂 ${esc(g)} <span class="text-xs text-slate-400">· ${a.length}</span></p>${g!=NG?`<button data-a="mtopic" data-v="${encodeURIComponent(g)}" class="text-xs text-emerald-300 hover:underline">🔁 ធ្វើប្រធានបទនេះ</button>`:''}</div>`+a.map(card).join('')).join('')}
@@ -1441,7 +1475,7 @@ const bub=(m,i)=>m.role=='user'
         ${SCI.has(view)?`<button data-a="svmsg" data-v="${i}" class="hover:text-emerald-300 flex items-center gap-1"><i class="fa-solid fa-bookmark"></i>ទុកក្នុងរូបមន្ត</button>`:''}
         <span class="ml-auto text-[11px] text-slate-500">${m.by?esc(m.by):''}</span>
       </div>
-      ${String(m.content).startsWith('⚠')?'':`<div class="flex flex-wrap items-center gap-1.5 mt-2 text-xs"><span class="text-slate-500">${TT('ធ្វើជា៖','Turn into:')}</span><button data-a="m2c" data-v="${i}" class="chip">🃏 ${TT('ប័ណ្ណ','Cards')}</button><button data-a="m2q" data-v="${i}" class="chip">❓ ${TT('សំណួរ','Quiz')}</button><button data-a="msimp" data-v="${i}" class="chip">💡 ${TT('ពន្យល់ឱ្យងាយជាងនេះ','Explain simpler')}</button></div>`}
+      ${String(m.content).startsWith('⚠')?'':`<div class="flex flex-wrap items-center gap-1.5 mt-2 text-xs"><span class="text-slate-500">${TT('ធ្វើជា៖','Turn into:')}</span><button data-a="m2c" data-v="${i}" class="chip">🃏 ${TT('ប័ណ្ណ','Cards')}</button><button data-a="m2q" data-v="${i}" class="chip">❓ ${TT('សំណួរ','Quiz')}</button><button data-a="msimp" data-v="${i}" class="chip">💡 ${TT('ពន្យល់ឱ្យងាយជាងនេះ','Explain simpler')}</button><button data-a="msim" data-v="${i}" class="chip">🔁 ${TT('លំហាត់ស្រដៀង','Similar problems')}</button></div>`}
       ${HINT&&i==LASTI&&!String(m.content).startsWith('⚠')?`<div class="flex flex-wrap items-center gap-1.5 mt-2 text-xs"><button data-a="hmore" class="chip text-amber-300 border-amber-500/40">💡 ${TT('ជំនួយបន្ថែម','More hint')}</button><button data-a="hfull" class="chip text-emerald-300 border-emerald-500/40">✅ ${TT('ចម្លើយពេញ','Full answer')}</button></div>`:''}
     </div>`;
 
@@ -1616,17 +1650,18 @@ A.send=async()=>{
 // ---------- an AI answer -> flashcards / questions / a simpler explanation (buttons under every tutor answer) ----------
 const msgTitle=t=>dname('💬 '+(t.replace(/\$\$[\s\S]*?\$\$|\$[^$\n]*\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)/g,' ').replace(/[#*>`_|\\]/g,'').split('\n').map(x=>x.replace(/^[-\s]+/,'').replace(/\s+/g,' ').trim()).find(x=>x.length>2)||'ចម្លើយ AI').slice(0,40));
 const MSGT=i=>cleanAI(chat[ck(view)]?.[i]?.content||'',false).trim();
-A.m2c=async(i,b)=>{
-  const k=view,t=MSGT(i);if(!t||needNet())return;const n=Math.max(3,Math.min(8,Math.round(t.length/260)));
-  if(b)b.disabled=true;toast('🃏 AI កំពុងបង្កើតប័ណ្ណពីចម្លើយនេះ…');
+A.m2c=(i,b)=>{const t=MSGT(i);return txt2cards(view,t,msgTitle(t),0,b)};
+async function txt2cards(k,t,ttl,n0,b){
+  if(!t||needNet())return;const n=n0||Math.max(3,Math.min(8,Math.round(t.length/260)));
+  if(b)b.disabled=true;toast('🃏 AI កំពុងបង្កើតប័ណ្ណ…');
   const cs=await genMany(n,'កំពុងបង្កើតប័ណ្ណពីចម្លើយ',async(m,prev)=>{
     const r=await ask([{role:'system',content:sys(k)+' Output ONLY '+m+' flashcards in this exact plain-text format, each separated by a line containing only ---. No JSON, no code fences.\nF: <a question or term>\nB: <a short clear answer, under 30 words>\nReplace each <…> with the real text — never write the < > symbols or the words front/back. Write only Khmer and English, never Thai, Lao or Chinese. Use ONLY facts that are in the given text; add nothing new.\n'+(SCI.has(k)?MATHF+' ':'')+LQ(k)+(prev.length?' Do NOT repeat these: '+prev.join(' | ').slice(0,1200)+'.':'')},{role:'user',content:`Make ${m} flashcards from this text:\n"""${t.slice(0,6000)}"""`}],false,false,x=>parseCards(x).length>0,undefined,{mt:1500+m*260,effort:'low'});
     return parseCards(r)},'f');
   if(b)b.disabled=false;
   if(!cs.length)return toast('មិនអាចបង្កើតប័ណ្ណបានទេ '+(ERR||'សូមព្យាយាមម្តងទៀត'));
-  const d=sd(k),g=NID();d.dn={...(d.dn||{}),[g]:{t:msgTitle(t)}};
+  const d=sd(k),g=NID();d.dn={...(d.dn||{}),[g]:{t:dname(ttl)}};
   d.cards=[...(d.cards||[]),...cs.map(x=>({...x,g,box:1,due:today()}))].slice(-1000);await save(k);toast('✅ បានបង្កើត '+cs.length+' ប័ណ្ណ — មើលក្នុងផ្ទាំង «ប័ណ្ណចងចាំ»');
-};
+}
 A.m2q=async(i,b)=>{
   const k=view,t=MSGT(i);if(!t||needNet())return;if(GENQ[k]&&Date.now()-GENQ[k]<6e5)return toast('កំពុងបង្កើតសំណួរ… សូមរង់ចាំបន្តិច');
   const n=Math.max(3,Math.min(6,Math.round(t.length/350)));GENQ[k]=Date.now();if(b)b.disabled=true;toast('❓ AI កំពុងបង្កើតសំណួរពីចម្លើយនេះ…');
@@ -1639,6 +1674,26 @@ A.m2q=async(i,b)=>{
   if(view==k){tab='quiz';render()}else toast('✅ សំណួររួចរាល់ — បើកផ្ទាំង «សំណួរ»');
 };
 A.msimp=i=>{const t=MSGT(i);if(!t)return;const sn=t.replace(/\s+/g,' ').slice(0,140);$('#ci').value=TT('សូមពន្យល់ចម្លើយនេះម្តងទៀតឱ្យងាយយល់ជាងនេះ ដោយប្រើពាក្យសាមញ្ញ និងឧទាហរណ៍ក្នុងជីវិតពិត៖ «'+sn+'…»','Please explain this answer again in simpler words, with a real-life example: "'+sn+'…"');A.send()};
+// ---------- SIMILAR PRACTICE: the same kind of exercise again, with new numbers or a new situation ----------
+async function mkSim(k,src,ttl,b){
+  src=String(src||'').trim();if(!src||needNet())return;
+  if(GENQ[k]&&Date.now()-GENQ[k]<6e5)return toast('កំពុងបង្កើត… សូមរង់ចាំបន្តិច');
+  const N=4,pl=k=='eng'?'a. b. c.':'ក. ខ. គ.';GENQ[k]=Date.now();if(b)b.disabled=true;toast('🔁 AI កំពុងបង្កើតលំហាត់ស្រដៀងគ្នា…');
+  const ex=await genMany(N,'🔁 កំពុងបង្កើតលំហាត់ស្រដៀងគ្នា',async(n,prev)=>{
+    const r=await ask([{role:'system',content:sys(k)+' You write SIMILAR practice exercises for a student who wants more practice. From the ORIGINAL exercise, write '+n+' NEW exercises that need exactly the same method, rule or idea at the same difficulty, but with different numbers, names, objects or situation (for a theory subject: a different case or example of the same idea). Never copy the original. Output ONLY '+n+' blocks separated by a line containing only ---. No JSON, no code fences. Format of each block:\nQ: <the new exercise; when it has parts, put every part on its own line and start it with '+pl+'>\nLINES: <a number from 2 to 8: ruled answer lines needed>\nANS: <the complete model answer with the key steps and the final result>\nWHY: <one short sentence: the method or rule this exercise practises>\nReplace each <…> with real text — never write the < > symbols. Write only Khmer and English, never Thai, Lao or Chinese. Solve every new exercise yourself first and double-check the final results. '+(SCI.has(k)?MATHF+' ':'')+LQ(k)+(prev.length?' Do NOT repeat these exercises: '+prev.join(' | ').slice(0,1500)+'.':'')},{role:'user',content:`ORIGINAL:\n"""${src.slice(0,3500)}"""\nWrite ${n} similar exercises.`}],false,false,t=>parseWs(t,k).length>0,undefined,{mt:2200+n*800,effort:'medium'});
+    return await verifyWs(k,parseWs(r,k));
+  },'q');
+  if(b)b.disabled=false;GENQ[k]=0;
+  if(!ex.length)return toast('មិនអាចបង្កើតលំហាត់ស្រដៀងគ្នាបានទេ '+(ERR||'សូមព្យាយាមម្តងទៀត'));
+  const sid=NID();await qsLoad(k);QSETS[k].unshift({id:sid,t:dname('🔁 '+ttl),d:today(),qs:ex.map(slimQ),sim:1});await qsSave(k);
+  if(view==k){setQ({k,qs:ex.map(q=>({...q,k})),i:0,s:0,sid,t:''});tab='quiz';render();toast('🔁 លំហាត់ស្រដៀងគ្នា '+ex.length+' — រក្សាទុកក្នុង «ឈុតសំណួររបស់ខ្ញុំ» (បោះពុម្ពបាន)')}else toast('✅ លំហាត់ស្រដៀងគ្នារួចរាល់ — បើកផ្ទាំង «សំណួរ»');
+  if(ex.length<N)toastL('⚠ បានតែ '+ex.length+'/'+N+' លំហាត់ ('+(ERR?ERR.slice(0,70):'AI ឆ្លើយមិនគ្រប់')+')');
+}
+A.msim=(i,b)=>{
+  const t=MSGT(i);if(!t)return;const u=chat[ck(view)]?.[i-1],q=u&&u.role=='user'?String(u.content||'').trim().slice(0,1200):'';
+  mkSim(view,(q?'Student question:\n'+q+'\n\nTutor answer:\n':'')+t,msgTitle(t).replace(/^💬\s*/,''),b);
+};
+A.msim2=(id,b)=>{const x=(sd(view).mist||[]).find(y=>y.i==id);if(!x)return;mkSim(view,String(x.q)+'\nCorrect answer: '+mistOk(x),String(x.q).replace(/\s+/g,' ').slice(0,40),b)};
 A.chip=i=>{const c=chs()[i];$('#ci').value=view=='eng'?c[1]:c[1]+' (មុខវិជ្ជា '+subj(view)[1]+')';if(c[2]){toast('ថតរូបលំហាត់ និងចម្លើយរបស់អ្នក រួចចុចផ្ញើ');$('#ph').click();return}A.send()};
 
 // ---------- KEY TERMS: the 8th tab of the six subjects that have no formulas (Khmer, History, Geography, Earth Science, Civics, English) ----------
@@ -2250,6 +2305,107 @@ A.cheat=async(_,b)=>{
   const d=sd(k);d.notes=(d.notes?d.notes+'\n\n---\n\n':'')+'### 📌 '+top+'\n\n'+r;NV=true;await save(k);if(view==k&&tab=='notes')notes();toast('បានបន្ថែមទៅកំណត់ត្រា ✓');
 };
 
+const VSCSS=`.vs-tl{padding:2px 0}.vs-ev{display:grid;grid-template-columns:78px 18px 1fr;gap:0 6px;break-inside:avoid}.vs-d{text-align:right;font-weight:700;font-size:.82rem;padding-top:1px;word-break:break-word}.vs-l{position:relative}.vs-l:before{content:'';position:absolute;left:8px;top:0;bottom:0;width:2px;background:rgba(148,163,184,.5)}.vs-ev:first-child .vs-l:before{top:8px}.vs-ev:last-child .vs-l:before{bottom:calc(100% - 14px)}.vs-l i{position:absolute;left:3px;top:4px;width:12px;height:12px;border-radius:50%;border:2px solid rgba(255,255,255,.85)}.vs-b{padding-bottom:14px;font-size:.88rem}.vs-n{opacity:.8;font-size:.8rem;margin-top:2px;line-height:1.55}
+.vs-tw{overflow-x:auto}.vs-tb{border-collapse:collapse;width:100%;font-size:.82rem;min-width:420px}.vs-tb th,.vs-tb td{border:1px solid rgba(148,163,184,.45);padding:6px 9px;vertical-align:top;text-align:left}.vs-tb thead th{background:rgba(59,130,246,.18);border-bottom:3px solid var(--bc,#3b82f6)}.vs-tb tbody th{background:rgba(148,163,184,.15);font-weight:700;width:22%}
+.vs-mm{display:flex;flex-direction:column;align-items:center}.vs-c{padding:.65rem 1.2rem;border-radius:999px;background:linear-gradient(135deg,#3b82f6,#6366f1);color:#fff;font-weight:800;text-align:center;max-width:92%;position:relative;margin-bottom:18px}.vs-c:after{content:'';position:absolute;left:50%;top:100%;width:2px;height:18px;background:rgba(148,163,184,.6)}.vs-bs{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;width:100%}.vs-br{border-left:5px solid var(--bc);background:var(--bg);border-radius:12px;padding:8px 11px;break-inside:avoid}.vs-bn{font-weight:800;color:var(--bc);margin-bottom:3px;font-size:.92rem}.vs-br ul{list-style:disc;padding-left:1.1rem;margin:0;font-size:.82rem;line-height:1.55}.vs-br ul ul{list-style:circle;opacity:.85}`;document.head.insertAdjacentHTML('beforeend','<style>'+VSCSS+'</style>');
+// ---------- VISUAL SUMMARIES: the student's lesson → timeline / comparison table / mind map. Drawn as plain HTML so they print, fit a phone and follow the theme. ----------
+const VSKS=[['t','⏳','បន្ទាត់ពេលវេលា','Timeline'],['c','⚖️','តារាងប្រៀបធៀប','Comparison table'],['m','🧠','ផែនទីគំនិត','Mind map']];
+const VSPAL=['#3b82f6','#10b981','#f59e0b','#ec4899','#8b5cf6','#06b6d4','#ef4444','#84cc16'];
+const VSDEF=k=>k=='hist'?'t':(k=='geo'||k=='civ'||k=='earth')?'c':'m';
+const VSS={},vss=k=>VSS[k]||(VSS[k]={kind:VSDEF(k),cur:null,open:false,top:''});
+const inl=t=>md(String(t||'')).replace(/^\s*<p>([\s\S]*?)<\/p>\s*$/,'$1');
+const vsClean=x=>ux(String(x||'').replace(/\*\*/g,'').trim());
+const vsLine=l=>l.replace(/^\s*(?:[-*•·]|\d{1,2}[.)])\s+/,'').trim();
+function parseTL(t){
+  let title='';const ev=[];
+  for(const raw of String(t||'').replace(/```[a-z]*/gi,'').split('\n')){
+    const l=vsLine(raw);let m;
+    if(m=l.match(/^TITLE\s*[:：]\s*(.+)$/i)){title=vsClean(m[1]);continue}
+    if(l.includes('|')){const p=l.split('|').map(vsClean);if(p.length>=2&&p[0]&&p[1]&&!/^[-:\s]+$/.test(p[0])&&!/^date$/i.test(p[0]))ev.push([p[0].slice(0,24),p[1].slice(0,120),(p[2]||'').slice(0,240)])}
+  }
+  if(wrongLang(title+ev.flat().join('')))return null;
+  return ev.length>=3?{t:title,x:{e:ev.slice(0,14)}}:null;
+}
+function parseCmp(t){
+  let title='',cols=[],rows=[];
+  for(const raw of String(t||'').replace(/```[a-z]*/gi,'').split('\n')){
+    const l=vsLine(raw);let m;
+    if(m=l.match(/^TITLE\s*[:：]\s*(.+)$/i)){title=vsClean(m[1]);continue}
+    if(m=l.match(/^COLS?\s*[:：]\s*(.+)$/i)){cols=m[1].split('|').map(vsClean).filter(Boolean).slice(0,4);continue}
+    if(m=l.match(/^ROW\s*[:：]\s*(.+)$/i)){const p=m[1].split('|').map(vsClean);if(p[0])rows.push(p)}
+  }
+  if(cols.length<2)return null;
+  rows=rows.map(p=>[p[0].slice(0,80),...cols.map((_,i)=>(p[i+1]||'—').slice(0,260))]);
+  if(wrongLang(title+cols.join('')+rows.flat().join('')))return null;
+  return rows.length>=3?{t:title,x:{c:cols,r:rows.slice(0,12)}}:null;
+}
+function parseMM(t){
+  let center='',cur=null,br=[];
+  for(const raw of String(t||'').replace(/```[a-z]*/gi,'').split('\n')){
+    let m;const ind=raw.match(/^[\t ]*/)[0].replace(/\t/g,'  ').length,l=raw.trim();
+    if(m=l.match(/^CENTER\s*[:：]\s*(.+)$/i)){center=vsClean(m[1]);continue}
+    if(m=l.match(/^BRANCH\s*\d*\s*[:：]\s*(.+)$/i)){cur={n:vsClean(m[1]).slice(0,60),l:[]};br.push(cur);continue}
+    if(cur&&(m=l.match(/^(?:[-*•·]|\d{1,2}[.)])\s+(.+)$/))){const s=vsClean(m[1]).slice(0,140);if(!s)continue;if(ind>=2&&cur.l.length)cur.l[cur.l.length-1][1].push(s);else cur.l.push([s,[]])}
+  }
+  br=br.filter(b=>b.n&&b.l.length).slice(0,8).map(b=>({n:b.n,l:b.l.slice(0,7).map(([s,sub])=>[s,sub.slice(0,4)])}));
+  if(wrongLang(center+JSON.stringify(br)))return null;
+  return center&&br.length>=3?{t:center,x:{c:center,b:br}}:null;
+}
+const VSP={t:parseTL,c:parseCmp,m:parseMM};
+function vsBody(c){
+  const x=c.x;
+  if(c.k=='t')return `<div class="vs-tl">${x.e.map(([d,e,n],i)=>`<div class="vs-ev"><div class="vs-d">${inl(d)}</div><div class="vs-l"><i style="background:${VSPAL[i%VSPAL.length]}"></i></div><div class="vs-b"><b>${inl(e)}</b>${n?`<div class="vs-n">${inl(n)}</div>`:''}</div></div>`).join('')}</div>`;
+  if(c.k=='c')return `<div class="vs-tw"><table class="vs-tb"><thead><tr><th></th>${x.c.map((h,i)=>`<th style="--bc:${VSPAL[i%VSPAL.length]}">${inl(h)}</th>`).join('')}</tr></thead><tbody>${x.r.map(r=>`<tr>${r.map((v,i)=>i?`<td>${inl(v)}</td>`:`<th scope="row">${inl(v)}</th>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  return `<div class="vs-mm"><div class="vs-c">${inl(x.c)}</div><div class="vs-bs">${x.b.map((b,i)=>{const col=VSPAL[i%VSPAL.length];return `<div class="vs-br" style="--bc:${col};--bg:${col}1f"><div class="vs-bn">${inl(b.n)}</div><ul>${b.l.map(([s,sub])=>`<li>${inl(s)}${sub.length?`<ul>${sub.map(z=>`<li>${inl(z)}</li>`).join('')}</ul>`:''}</li>`).join('')}</ul></div>`}).join('')}</div></div>`;
+}
+const vsCell=x=>String(x||'').replace(/\|/g,'/').replace(/\s*\n\s*/g,' ');
+function vsMd(c){
+  const x=c.x,ic=VSKS.find(v=>v[0]==c.k)[1];
+  if(c.k=='t')return '### '+ic+' '+c.t+'\n\n'+x.e.map(([d,e,n])=>'- **'+d+'** — **'+e+'**'+(n?': '+n:'')).join('\n');
+  if(c.k=='c')return '### '+ic+' '+c.t+'\n\n| | '+x.c.map(vsCell).join(' | ')+' |\n|---|'+x.c.map(()=>'---').join('|')+'|\n'+x.r.map(r=>'| '+r.map(vsCell).join(' | ')+' |').join('\n');
+  return '### '+ic+' '+x.c+'\n\n'+x.b.map(b=>'- **'+b.n+'**\n'+b.l.map(([s,sub])=>'  - '+s+sub.map(z=>'\n    - '+z).join('')).join('\n')).join('\n');
+}
+function vsCardsOf(c){
+  const x=c.x;
+  if(c.k=='t')return x.e.map(([d,e,n])=>({f:TT('តើមានអ្វីកើតឡើង៖ ','What happened: ')+d+' ('+c.t+')?',b:e+(n?' — '+n:'')}));
+  if(c.k=='c')return x.r.map(r=>({f:TT('ប្រៀបធៀប «'+r[0]+'»៖ ','Compare "'+r[0]+'": ')+x.c.join(' / '),b:x.c.map((h,i)=>'- '+h+': '+r[i+1]).join('\n')}));
+  return x.b.map(b=>({f:x.c+' — '+b.n+'?',b:b.l.map(([s,sub])=>'- '+s+(sub.length?' ('+sub.join('; ')+')':'')).join('\n')}));
+}
+function vsPanel(k){
+  const s=vss(k),L=sd(k).vs||[],c=L.find(x=>x.id==s.cur),ico=x=>VSKS.find(v=>v[0]==x.k)[1];
+  return `<details id="vsd" class="glass-soft p-3 mb-4"${s.open?' open':''}><summary class="cursor-pointer text-sm font-semibold">🗺️ ${TT('សង្ខេបជារូប','Visual summary')}<span class="block text-[11px] font-normal text-slate-400">${TT('បន្ទាត់ពេលវេលា · តារាងប្រៀបធៀប · ផែនទីគំនិត ពីមេរៀនរបស់អ្នក','Timeline · comparison table · mind map from your lessons')}</span></summary>
+  <div class="mt-3 space-y-2.5"><input id="vst" class="inp" value="${esc(s.top)}" placeholder="${TT('ប្រធានបទ (ឧ. សង្គ្រាមត្រជាក់, ប្រព័ន្ធអេកូឡូស៊ី…)','Topic (e.g. the Cold War, photosynthesis…)')}">
+  <div class="flex flex-wrap gap-1.5">${VSKS.map(([v,ic,kh,en])=>`<button data-a="vsk" data-v="${v}" class="chip${s.kind==v?' !border-blue-400 !bg-blue-500/25 font-bold':''}">${ic} ${TT(kh,en)}</button>`).join('')}</div>
+  <button data-a="vsmk" class="btn w-full"><i class="fa-solid fa-wand-magic-sparkles"></i>${TT('បង្កើតរូបសង្ខេប','Create the summary')}</button>
+  ${L.length?`<div class="flex flex-wrap gap-1.5 text-xs">${L.map(x=>`<button data-a="vsopen" data-v="${x.id}" class="chip${x.id==s.cur?' !border-blue-400 font-bold':''}" title="${esc(x.t)}">${ico(x)} ${esc(x.t.slice(0,22))}</button>`).join('')}</div>`:''}
+  ${c?`<div id="vsr" class="rounded-xl p-3 bg-black/10"><p class="font-bold text-sm mb-2.5">${ico(c)} ${esc(c.t)} <span class="text-[11px] font-normal text-slate-400">· ${esc(c.d||'')}</span></p>${vsBody(c)}<div class="flex flex-wrap gap-3 mt-3 text-xs"><button data-a="vsnote" class="text-emerald-300 hover:underline">📝 ${TT('ទុកក្នុងកំណត់ត្រា','Save to notes')}</button><button data-a="vscards" class="text-blue-300 hover:underline">🃏 ${TT('ធ្វើជាប័ណ្ណ','Make cards')}</button><button data-a="vsprint" class="text-sky-300 hover:underline"><i class="fa-solid fa-print mr-1"></i>${TT('បោះពុម្ព / PDF','Print / PDF')}</button><button data-a="vsdel" class="text-red-400 hover:underline">${TT('លុប','Delete')}</button></div></div>`:''}</div></details>`;
+}
+function vsRedraw(){const w=$('#vsd');if(!w)return;w.outerHTML=vsPanel(view);const n=$('#vsd');if(n)rm(n)}
+const vsCur=()=>(sd(view).vs||[]).find(x=>x.id==vss(view).cur);
+A.vsk=v=>{const s=vss(view);s.top=$('#vst')?.value||s.top;s.kind=v;s.open=true;vsRedraw()};
+A.vsopen=id=>{const s=vss(view);s.top=$('#vst')?.value||s.top;s.cur=id;s.open=true;vsRedraw()};
+A.vsmk=async(_,b)=>{
+  const k=view,s=vss(k),top=($('#vst')?.value||'').trim();s.top=top;s.open=true;
+  if(!top)return toast(TT('សូមវាយប្រធានបទជាមុនសិន','Type a topic first'));if(needNet())return;
+  const kind=s.kind;b.disabled=true;prog('🗺️ '+TT('AI កំពុងអានមេរៀន និងធ្វើរូបសង្ខេប…','The AI is reading your lessons and drawing the summary…'));
+  const ctx=await getSrc(k,'all',top),lang=k=='eng'?'Write everything in English.':'Write everything in clear Khmer (keep years, numbers and Latin terms as they are).',
+  base=' You turn lesson material into a visual summary for a Grade 12 student. Use ONLY facts that are in the student\'s material (when there is none, use the standard Cambodian BacII textbook content) and never invent dates, numbers or names. '+lang+' '+(SCI.has(k)?MATHF+' ':''),
+  FM={
+    t:' Make a TIMELINE of the key events of the topic, oldest first, 6 to 12 events. Output ONLY these lines, nothing else:\nTITLE: <a short title>\n<date> | <event> | <detail>\n<date> | <event> | <detail>\nThe date is the year or date exactly as in the material (short), the event is at most 8 words, the detail is one short sentence. Replace each <…> with real text — never write the < > symbols. Skip events whose date you are not sure of.',
+    c:' Make a COMPARISON TABLE of 2 to 4 things of the topic (two concepts, periods, laws, regions…) on 5 to 9 aspects. Output ONLY these lines, nothing else:\nTITLE: <a short title>\nCOLS: <item 1> | <item 2> | <item 3 if needed>\nROW: <aspect> | <about item 1> | <about item 2> | <about item 3 if needed>\nEvery ROW has exactly one value for each COLS item, at most 20 words each. If the topic names the things to compare, compare exactly those; otherwise choose the 2 or 3 most important contrasts. Replace each <…> with real text — never write the < > symbols.',
+    m:' Make a MIND MAP of the topic: 4 to 7 main branches, each with 2 to 5 short points (at most 10 words each); a point may have up to 3 sub-points indented by two spaces. Output ONLY these lines, nothing else:\nCENTER: <the topic>\nBRANCH: <branch name>\n- <point>\n- <point>\n  - <sub-point>\nBRANCH: <next branch>\n- <point>\nReplace each <…> with real text — never write the < > symbols.'
+  }[kind];
+  const r=await ask([{role:'system',content:sys(k)+base+FM},{role:'user',content:'Topic: '+top+(ctx?`\n\nThe student's material:\n"""${ctx.slice(0,5200)}"""`:'')}],false,false,t=>!!VSP[kind](t),undefined,{effort:'medium',mt:2600});
+  endProg();b.disabled=false;const x=r&&VSP[kind](r);
+  if(!x)return toastL(TT('មិនអាចបង្កើតបានទេ ','Could not create it. ')+(ERR||TT('សូមព្យាយាមម្តងទៀត','Please try again')));
+  const d=sd(k),it={id:NID(),k:kind,t:dname(x.t||top),d:today(),x:x.x};d.vs=[it,...(d.vs||[])].slice(0,12);s.cur=it.id;await save(k);
+  if(view==k&&tab=='notes')vsRedraw();else toast('🗺️ '+TT('រួចរាល់ — បើកផ្ទាំង «កំណត់ត្រា»','Done — open the Notes tab'));
+};
+A.vsnote=async()=>{const c=vsCur();if(!c)return;const d=sd(view);d.nl=d.nl||[];d.nl.push({id:Date.now().toString(36),t:'🗺️ '+c.t,b:vsMd(c),md:1,d:today(),ts:Date.now(),pin:0});await save(view);toast('📝 '+TT('បានទុកក្នុងកំណត់ត្រា ✓','Saved to notes ✓'));if(tab=='notes'){const o=vss(view).open;nlist();if(o){vss(view).open=true;vsRedraw()}}};
+A.vscards=async()=>{const c=vsCur();if(!c)return;const cs=vsCardsOf(c);if(!cs.length)return;const d=sd(view),g=NID();d.dn={...(d.dn||{}),[g]:{t:dname('🗺️ '+c.t)}};d.cards=[...(d.cards||[]),...cs.map(x=>({...x,g,box:1,due:today()}))].slice(-1000);await save(view);toast('🃏 '+cs.length+TT(' ប័ណ្ណ — មើលក្នុងផ្ទាំង «ប័ណ្ណចងចាំ»',' cards — see the Cards tab'))};
+A.vsprint=()=>{const c=vsCur();if(!c)return;printDoc(c.t,`<style>${VSCSS}</style><h1>${esc(c.t)}</h1>${vsBody(c)}`)};
+A.vsdel=async()=>{const c=vsCur();if(!c||!confirm(TT('លុបរូបសង្ខេបនេះឬ?','Delete this summary?')))return;const d=sd(view),s=vss(view);d.vs=(d.vs||[]).filter(x=>x.id!=c.id);s.cur=null;await save(view);vsRedraw()};
+
 // ---------- PROFILE ----------
 let PAV='';
 const avatar=(z,pf=ME.profile||{})=>pf.avatar?`<img src="${pf.avatar}" alt="" class="rounded-full object-cover flex-shrink-0" style="width:${z}px;height:${z}px">`:`<div class="rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center font-bold text-white flex-shrink-0" style="width:${z}px;height:${z}px">${esc((pf.name||U?.email||'?')[0].toUpperCase())}</div>`;
@@ -2307,11 +2463,112 @@ function flushT(){
   if(!U||!AC.k||AC.s<=0)return;const k=AC.k,d=sd(k);d.log=d.log||{};d.log[today()]=(d.log[today()]||0)+AC.s/60;AC.s=0;save(k);syncPub();
 }
 setInterval(()=>{
-  if(!U||document.hidden||Date.now()-LA>12e4||!subj(view))return;
+  if(!U||document.hidden||Date.now()-LA>12e4||!subj(view)||pomoFocus())return;
   if(AC.k&&AC.k!=view)flushT();
   AC.k=view;AC.s+=5;if(++FL%12==0)flushT();
 },5000);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flushT()});addEventListener('pagehide',flushT);
+
+// ---------- POMODORO: focus timer ----------
+// The timer is stored as an END TIME in localStorage, so it keeps counting when the phone sleeps, the tab is in the background or the page is reloaded.
+// Focus minutes are added to the subject's study time (and the automatic timer pauses meanwhile, so nothing is counted twice).
+const PMK='ngs-pomo',PMSK='ngs-pomo-set';
+const lsGet=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k)||'null');return v==null?d:v}catch(e){return d}},lsSet=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let PM=lsGet(PMK,null),PMS={f:25,b:5,k:'',...lsGet(PMSK,{})},PMLOAD=false,PMAC=null;const PMTITLE=document.title;
+const pomoFocus=()=>!!(PM&&PM.m=='f'&&!PM.pause);
+const pmLeft=()=>PM?(PM.pause?PM.rem:Math.max(0,PM.end-Date.now())):0;
+function pmBeep(){
+  try{const C=window.AudioContext||window.webkitAudioContext;if(C){PMAC=PMAC||new C();PMAC.resume?.();[0,.28,.56].forEach((t,i)=>{const o=PMAC.createOscillator(),g=PMAC.createGain(),n=PMAC.currentTime+t;o.frequency.value=i==2?988:784;o.connect(g);g.connect(PMAC.destination);g.gain.setValueAtTime(.0001,n);g.gain.exponentialRampToValueAtTime(.35,n+.03);g.gain.exponentialRampToValueAtTime(.0001,n+.24);o.start(n);o.stop(n+.26)})}}catch(e){}
+  try{navigator.vibrate?.([220,90,220,90,420])}catch(e){}
+}
+function pmNote(t,b){
+  try{if(!('Notification' in window)||Notification.permission!='granted'||!document.hidden)return;
+    if(navigator.serviceWorker?.controller)navigator.serviceWorker.ready.then(r=>r.showNotification(t,{body:b,icon:'logo.png',tag:'ngs-pomo'})).catch(()=>{});else new Notification(t,{body:b,icon:'logo.png'})}catch(e){}
+}
+function pmCredit(k,mins,sessions){
+  if(!subj(k)||(mins<=0&&!sessions))return;const d=sd(k),t=today();
+  d.log=d.log||{};d.log[t]=(d.log[t]||0)+mins;
+  d.pm=d.pm||{};const p=d.pm[t]||(d.pm[t]={n:0,m:0});p.n+=sessions;p.m+=mins;
+  const ks=Object.keys(d.pm).sort();while(ks.length>60)delete d.pm[ks.shift()];
+  save(k);syncPub();
+}
+function pmBtn(){
+  const txt=PM?(PM.pause?'⏸':PM.m=='f'?'🍅':'☕')+' '+fmt(pmLeft()):'🍅';
+  ['#pmb','#pmb2'].forEach(s=>{const b=$(s);if(b){b.textContent=txt;b.style.width=PM?'auto':'';b.style.padding=PM?'0 .55rem':''}});
+  document.title=PM&&!PM.pause?txt+' · NGS-HUB':PMTITLE;
+}
+function pmStart(){
+  const k=PMS.k;if(!subj(k))return;
+  PM={k,m:'f',len:PMS.f,end:Date.now()+PMS.f*6e4,f:PMS.f,b:PMS.b,n:0};lsSet(PMK,PM);
+  try{const C=window.AudioContext||window.webkitAudioContext;if(C){PMAC=PMAC||new C();PMAC.resume?.()}}catch(e){} // allowed to ring later because it was prepared by this tap
+  try{if('Notification' in window&&Notification.permission=='default')Notification.requestPermission()}catch(e){}
+  pmRender();pmBtn();
+}
+function pmDone(){
+  if(!PM)return;const p=PM,nm=(subj(p.k)||[0,''])[1];
+  if(p.m=='f'){
+    pmCredit(p.k,p.len,1);const n=p.n+1,b=p.b>0?(n%4==0?Math.max(15,p.b):p.b):0;pmBeep();
+    pmNote('🍅 '+p.len+' '+TT('នាទីរួចរាល់!','min done!'),b?TT('សម្រាក '+b+' នាទី','Break: '+b+' min'):nm);
+    toastL('🍅 '+nm+' — '+p.len+TT(' នាទីរួចរាល់! ',' minutes done! ')+(b?TT('សម្រាក '+b+' នាទី ☕','Take a '+b+' min break ☕'):''),9000);
+    if(b){PM={...p,m:'b',len:b,n,end:Date.now()+b*6e4,pause:0};lsSet(PMK,PM)}else{PM=null;lsSet(PMK,null)}
+  }else{
+    pmBeep();pmNote('☕ '+TT('ចប់ម៉ោងសម្រាក','Break is over'),TT('ត្រៀមផ្តោតម្តងទៀតទេ?','Ready for another round?'));
+    toastL('☕ '+TT('ចប់ម៉ោងសម្រាក — ចាប់ផ្តើមជុំថ្មី?','Break is over — start another round?'),9000);PM=null;lsSet(PMK,null);
+  }
+  pmRender();pmBtn();
+}
+function pmStop(){
+  if(!PM)return;const p=PM;
+  if(p.m=='f'){const el=Math.floor((p.len*6e4-pmLeft())/6e4);if(el>=1)pmCredit(p.k,el,0)}
+  PM=null;lsSet(PMK,null);pmRender();pmBtn();
+}
+function pmPause(){
+  if(!PM)return;
+  if(PM.pause){PM.end=Date.now()+PM.rem;PM.pause=0;delete PM.rem}else{PM.rem=Math.max(0,PM.end-Date.now());PM.pause=Date.now()}
+  lsSet(PMK,PM);pmRender();pmBtn();
+}
+function pmTick(){
+  pmBtn();const t=$('#pmt');
+  if(t&&PM){t.textContent=fmt(pmLeft());const g=$('#pmg');if(g)g.style.width=Math.min(100,100-pmLeft()/(PM.len*6e4)*100)+'%'}
+}
+setInterval(()=>{if(!PM||!PMLOAD)return;if(!PM.pause&&Date.now()>=PM.end)pmDone();else pmTick()},1000);
+function pmInit(){
+  PMLOAD=true;
+  if(PM&&!PM.pause&&Date.now()>=PM.end){ // the app was closed while it ran: finish it if it only just ended, otherwise drop it
+    if(Date.now()-PM.end>15*6e4){PM=null;lsSet(PMK,null);toast('🍅 '+TT('ម៉ោងផ្តោតចាស់ត្រូវបានបោះបង់','The old focus timer was cancelled'))}else pmDone();
+  }
+  pmBtn();
+}
+const pmClose=()=>{$('#pmo')?.remove()};
+function pmOpen(){
+  if(!PM&&subj(view))PMS.k=view;if(!subj(PMS.k))PMS.k=S[0][0];
+  let o=$('#pmo');
+  if(!o){
+    o=document.createElement('div');o.id='pmo';o.className='fixed inset-0 z-50 flex items-end md:items-center justify-center p-3';o.style.background='rgba(2,6,23,.62)';document.body.appendChild(o);
+    o.onclick=e=>{
+      const b=e.target.closest('[data-p]');if(!b){if(e.target===o)pmClose();return}
+      const v=b.dataset.p;
+      if(v=='x')pmClose();else if(v=='go')pmStart();else if(v=='pa')pmPause();else if(v=='st'||v=='sk')pmStop();
+      else if(v[0]=='f'){PMS.f=+v.slice(1);lsSet(PMSK,PMS);pmRender()}else if(v[0]=='b'){PMS.b=+v.slice(1);lsSet(PMSK,PMS);pmRender()}
+    };
+    o.onchange=e=>{if(e.target.id=='pms'){PMS.k=e.target.value;lsSet(PMSK,PMS)}};
+  }
+  pmRender();
+}
+function pmRender(){
+  const o=$('#pmo');if(!o)return;
+  const t0=today(),wk=S.map(s=>{let n=0,m=0;for(let i=0;i<7;i++){const p=sd(s[0]).pm?.[dayStr(i)];if(p){n+=p.n;m+=p.m}}return[s,n,m]}).filter(x=>x[1]||x[2]),
+  tn=S.reduce((t,s)=>t+(sd(s[0]).pm?.[t0]?.n||0),0),tm=S.reduce((t,s)=>t+(sd(s[0]).pm?.[t0]?.m||0),0),
+  chip=(p,on,t)=>`<button data-p="${p}" class="chip${on?' !border-red-400 !bg-red-500/20 font-bold':''}">${t}</button>`;
+  let body;
+  if(PM){
+    const s=subj(PM.k)||S[0],f=PM.m=='f',pc=Math.min(100,100-pmLeft()/(PM.len*6e4)*100);
+    body=`<p class="text-center text-sm text-slate-300">${f?'🍅 '+TT('កំពុងផ្តោត','Focus')+' · '+s[1]:'☕ '+TT('ម៉ោងសម្រាក','Break')}</p><p id="pmt" class="text-center font-extrabold tabular-nums" style="font-size:3.4rem;line-height:1.1">${fmt(pmLeft())}</p><div class="h-2 rounded-full bg-slate-700/60 overflow-hidden"><div id="pmg" class="h-full ${f?'bg-red-500':'bg-emerald-500'}" style="width:${pc}%"></div></div><div class="flex gap-2 justify-center"><button data-p="pa" class="btn btn-sec">${PM.pause?'▶ '+TT('បន្ត','Resume'):'⏸ '+TT('ផ្អាក','Pause')}</button><button data-p="${f?'st':'sk'}" class="btn btn-sec">${f?'⏹ '+TT('ឈប់','Stop'):'⏭ '+TT('រំលងសម្រាក','Skip break')}</button></div>${f?`<p class="text-[11px] text-center text-slate-400">${TT('ម៉ោងផ្តោតរាប់ជាម៉ោងសិក្សារបស់មុខវិជ្ជានេះ។ សូមទុកកម្មវិធីបើក ដើម្បីឮសំឡេងពេលចប់។','Focus time counts as study time for this subject. Keep the app open to hear the bell.')}</p>`:''}`;
+  }else body=`<select id="pms" class="inp">${S.map(s=>`<option value="${s[0]}"${s[0]==PMS.k?' selected':''}>${s[1]}</option>`).join('')}</select><div><p class="text-xs text-slate-400 mb-1">${TT('ផ្តោត (នាទី)','Focus (min)')}</p><div class="flex flex-wrap gap-1.5">${[15,25,45,60].map(n=>chip('f'+n,PMS.f==n,n)).join('')}</div></div><div><p class="text-xs text-slate-400 mb-1">${TT('សម្រាក (នាទី)','Break (min)')}</p><div class="flex flex-wrap gap-1.5">${[5,10,15].map(n=>chip('b'+n,PMS.b==n,n)).join('')}</div></div><button data-p="go" class="btn w-full">▶ ${TT('ចាប់ផ្តើមផ្តោត','Start focus')}</button>`;
+  o.innerHTML=`<div class="glass rounded-2xl w-full max-w-sm p-4 space-y-3 max-h-[90vh] overflow-y-auto"><div class="flex items-center justify-between"><h3 class="font-bold">🍅 ${TT('ម៉ោងផ្តោតសិក្សា','Focus timer')}</h3><button data-p="x" class="text-slate-400 px-2 py-1" aria-label="${TT('បិទ','Close')}"><i class="fa-solid fa-xmark"></i></button></div>${body}<div class="pt-2 border-t border-slate-700/40 text-xs text-slate-300"><p class="font-semibold mb-1">${TT('ថ្ងៃនេះ៖','Today:')} 🍅 ${tn} · ${tm} ${TT('នាទីផ្តោត','focus min')}</p>${wk.length?wk.map(([s,n,m])=>`<p class="flex justify-between"><span><i class="fa-solid ${s[3]} w-4" style="color:${s[4]}"></i> ${s[1]}</span><span class="text-slate-400">🍅 ${n} · ${m} ${TT('នាទី','min')}</span></p>`).join(''):`<p class="text-slate-400">${TT('រយៈពេល ៧ ថ្ងៃ៖ មិនទាន់មាន','Last 7 days: none yet')}</p>`}</div></div>`;
+}
+addEventListener('keydown',e=>{if(e.key=='Escape'&&$('#pmo'))pmClose()});
+$('#pmb').onclick=$('#pmb2').onclick=pmOpen;
 
 // ---------- BACII COUNTDOWN ----------
 const BAC={name:'BacII',date:'2027-08-09'};
@@ -2466,7 +2723,7 @@ const qsSave=k=>setDoc(qsRef(k),{j:JSON.stringify((QSETS[k]||[]).slice(0,30))}).
 const sbtn=(a,v,ic,t,cl='')=>`<button data-a="${a}" data-v="${v}" title="${t}" aria-label="${t}" class="${cl||'text-slate-300 hover:text-white'}"><i class="fa-solid ${ic}"></i></button>`;
 function drawQS(){
   const k=view,z=$('#qsw');if(!z)return;const L=QSETS[k]||[];
-  z.innerHTML=L.length?`<details class="mt-3 glass-soft p-3"><summary class="cursor-pointer text-sm font-semibold">📂 ឈុតសំណួររបស់ខ្ញុំ (${L.length})</summary><div class="space-y-2 mt-2.5 max-h-[45vh] overflow-y-auto pr-1">${L.map(x=>`<div class="rounded-xl p-2.5 bg-black/10 text-sm flex items-center justify-between gap-2"><button data-a="qsplay" data-v="${x.id}" class="min-w-0 text-left"><span class="font-semibold break-words">${esc(x.t)}</span><span class="block text-xs text-slate-400">${x.qs.length} សំណួរ · ${esc(x.d||'')}${x.ws?' · 🖨 សន្លឹកលំហាត់':''}${x.lk?' · 🔮 ទំនងចេញ':''}${x.sh?' · 👥 បានចែករំលែក':''}${x.from?' · ពី '+esc(x.from):''} · ចុចដើម្បីធ្វើម្តងទៀត</span></button><span class="flex gap-3.5 shrink-0 text-sm">${sbtn('qsprint',x.id,'fa-print','បោះពុម្ពជាសន្លឹកលំហាត់')}${sbtn('qsren',x.id,'fa-pen','ប្តូរឈ្មោះ')}${sbtn('qssh',x.id,'fa-share-nodes','ចែករំលែក')}${sbtn('qsdel',x.id,'fa-trash','លុប','text-red-400')}</span></div>`).join('')}</div></details>`:'';
+  z.innerHTML=L.length?`<details class="mt-3 glass-soft p-3"><summary class="cursor-pointer text-sm font-semibold">📂 ឈុតសំណួររបស់ខ្ញុំ (${L.length})</summary><div class="space-y-2 mt-2.5 max-h-[45vh] overflow-y-auto pr-1">${L.map(x=>`<div class="rounded-xl p-2.5 bg-black/10 text-sm flex items-center justify-between gap-2"><button data-a="qsplay" data-v="${x.id}" class="min-w-0 text-left"><span class="font-semibold break-words">${esc(x.t)}</span><span class="block text-xs text-slate-400">${x.qs.length} សំណួរ · ${esc(x.d||'')}${x.ws?' · 🖨 សន្លឹកលំហាត់':''}${x.lk?' · 🔮 ទំនងចេញ':''}${x.sim?' · 🔁 ស្រដៀងគ្នា':''}${x.sh?' · 👥 បានចែករំលែក':''}${x.from?' · ពី '+esc(x.from):''} · ចុចដើម្បីធ្វើម្តងទៀត</span></button><span class="flex gap-3.5 shrink-0 text-sm">${sbtn('qsprint',x.id,'fa-print','បោះពុម្ពជាសន្លឹកលំហាត់')}${sbtn('qsren',x.id,'fa-pen','ប្តូរឈ្មោះ')}${sbtn('qssh',x.id,'fa-share-nodes','ចែករំលែក')}${sbtn('qsdel',x.id,'fa-trash','លុប','text-red-400')}</span></div>`).join('')}</div></details>`:'';
 }
 const qsFind=id=>(QSETS[view]||[]).find(x=>x.id==id);
 A.qsplay=id=>{const x=qsFind(id);if(!x)return;setQ({k:view,qs:x.qs.map(q=>({...q,k:view})),i:0,s:0,sid:id});quiz();$('#qz')?.scrollIntoView({block:'center'})};
