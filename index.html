@@ -853,7 +853,10 @@ A.reread=async id=>{delete TXT[id];const k=view,f=sd(k).files.find(x=>x.id==id),
 A.delf=async id=>{delete TXT[id];if(!confirm('លុបឯកសារនេះឬ?'))return;const k=view,old=sd(k).files.find(f=>f.id==id);for(let i=0;i<(old?.cl>0?old.cl:0);i++)deleteDoc(blobRef(k,id,i)).catch(()=>{});sd(k).files=sd(k).files.filter(f=>f.id!=id);idbDel(id);deleteDoc(txtRef(k,id)).catch(()=>{});await save(k);pane()};
 
 // ---------- NOTES ----------
-let NV=true,STRICT=false,STY=0,ATT=null,VERIFY=true;
+let NV=true,STRICT=false,STY=0,ATT=null,VERIFY=true,HINT=false,HFULL=0,NMD=false;
+const hmode=()=>HINT&&!HFULL;
+// hint ladder: the tutor gives one small hint at a time and keeps the final answer until the student asks for it
+const HINTRULE=k=>' HINT MODE (the student wants to solve it himself): do NOT give the final answer or the full solution. Reply with ONLY ONE small hint, labelled "💡 '+(k=='eng'?'Hint':'ជំនួយ')+' N" (N = the hints already given for this exercise plus one). Hint 1: which lesson, law or formula to use and what to find first. Later hints: the next single step, still leaving the last step and the final result to the student. For an exercise with parts, hint only the part the student is working on (the first part at the start). Keep it under 70 words and end with one short question or a word of encouragement. If the student sends his own attempt, say what is right, what is wrong, then give the next hint. Give the full solution only when the student explicitly asks for the full answer.';
 const STYS=[['ធម្មតា',''],['ខ្លី',' Keep the answer very short: the final answer plus at most 3 steps.'],['លម្អិត',' Give a detailed explanation with every step and one worked example.']];
 let NEDIT=null;
 function nlist(){
@@ -862,14 +865,32 @@ function nlist(){
   // AI answers saved earlier in a subject that has no formulas tab were stuck in the hidden formulas list: move them into notes.
   if(!SCI.has(k)){const st=(d.forms||[]).filter(x=>String(x.t||'').startsWith('💬 '));if(st.length){d.nl=d.nl||[];st.forEach((x,j)=>d.nl.push({id:'m'+Date.now().toString(36)+j,t:x.t,b:x.b,md:1,d:today(),ts:Date.now()+j,pin:0}));d.forms=d.forms.filter(x=>!st.includes(x));save(k)}}
   const nl=(d.nl||[]).slice().sort((a,b)=>(b.pin||0)-(a.pin||0)||(b.ts||0)-(a.ts||0));
-  $('#pane').innerHTML=`<div class="space-y-2 mb-4"><input id="nt" class="inp" placeholder="ចំណងជើង (មិនបង្ខំ)">${SCI.has(k)?symRow():''}<textarea id="nb" class="inp" rows="5" placeholder="សរសេរកំណត់ត្រារបស់អ្នកនៅទីនេះ…"></textarea><div class="flex gap-2"><button data-a="nsave" class="btn flex-1"><i class="fa-solid fa-paper-plane"></i>ចុះផ្សាយ</button><button data-a="nclr" class="btn btn-sec">សម្អាត</button>${nl.length?'<button data-a="nprint" class="btn btn-sec" title="បោះពុម្ព / PDF"><i class="fa-solid fa-print"></i></button>':''}</div></div><p class="text-xs text-slate-400 mb-2">កំណត់ត្រារបស់ខ្ញុំ ${nl.length}</p>`+(nl.length?nl.map(n=>`<div class="glass-soft p-3.5 mb-2.5"><div class="flex items-start justify-between gap-2"><p class="font-semibold text-sm">${n.pin?'📌 ':''}${esc(n.t||'កំណត់ត្រា')}</p><span class="text-[10px] text-slate-500 whitespace-nowrap">${n.d||''}</span></div>${n.md?`<div class="md text-sm text-slate-200 mt-1.5 break-words">${md(n.b||'')}</div>`:`<p class="text-sm text-slate-200 mt-1.5 whitespace-pre-wrap break-words">${esc(n.b||'')}</p>`}<div class="flex flex-wrap gap-3 text-xs mt-2.5"><button data-a="nedit" data-v="${n.id}" class="text-blue-300 hover:underline">កែសម្រួល</button><button data-a="npin" data-v="${n.id}" class="text-amber-300 hover:underline">${n.pin?'ដកខ្ទាស់':'ខ្ទាស់'}</button><button data-a="ncopy" data-v="${n.id}" class="text-slate-300 hover:underline">ចម្លង</button><button data-a="nshare" data-v="${n.id}" class="text-sky-300 hover:underline">ចែករំលែក</button><button data-a="ndel" data-v="${n.id}" class="text-red-400 hover:underline">លុប</button></div></div>`).join(''):'<p class="text-sm text-slate-400 text-center py-6">មិនទាន់មានកំណត់ត្រាទេ។ សរសេរខាងលើ ហើយចុច «ចុះផ្សាយ»។</p>');rm($('#pane'));
+  $('#pane').innerHTML=`<div class="space-y-2 mb-4"><input id="nt" class="inp" placeholder="ចំណងជើង (មិនបង្ខំ)">${SCI.has(k)?symRow():''}<textarea id="nb" class="inp" rows="5" placeholder="សរសេរកំណត់ត្រារបស់អ្នកនៅទីនេះ…"></textarea><div class="flex gap-2"><button data-a="nsave" class="btn flex-1"><i class="fa-solid fa-paper-plane"></i>ចុះផ្សាយ</button><button data-a="nclr" class="btn btn-sec">សម្អាត</button><label class="btn btn-sec cursor-pointer whitespace-nowrap" title="ថតកំណត់ត្រាសរសេរដៃ ឱ្យ AI វាយឱ្យ"><i class="fa-solid fa-camera"></i>ថត→វាយ<input id="nph" type="file" accept="image/*" multiple class="hide"></label>${nl.length?'<button data-a="nprint" class="btn btn-sec" title="បោះពុម្ព / PDF"><i class="fa-solid fa-print"></i></button>':''}</div></div><p class="text-xs text-slate-400 mb-2">កំណត់ត្រារបស់ខ្ញុំ ${nl.length}</p>`+(nl.length?nl.map(n=>`<div class="glass-soft p-3.5 mb-2.5"><div class="flex items-start justify-between gap-2"><p class="font-semibold text-sm">${n.pin?'📌 ':''}${esc(n.t||'កំណត់ត្រា')}</p><span class="text-[10px] text-slate-500 whitespace-nowrap">${n.d||''}</span></div>${n.md?`<div class="md text-sm text-slate-200 mt-1.5 break-words">${md(n.b||'')}</div>`:`<p class="text-sm text-slate-200 mt-1.5 whitespace-pre-wrap break-words">${esc(n.b||'')}</p>`}<div class="flex flex-wrap gap-3 text-xs mt-2.5"><button data-a="nedit" data-v="${n.id}" class="text-blue-300 hover:underline">កែសម្រួល</button><button data-a="npin" data-v="${n.id}" class="text-amber-300 hover:underline">${n.pin?'ដកខ្ទាស់':'ខ្ទាស់'}</button><button data-a="ncopy" data-v="${n.id}" class="text-slate-300 hover:underline">ចម្លង</button><button data-a="nshare" data-v="${n.id}" class="text-sky-300 hover:underline">ចែករំលែក</button><button data-a="ndel" data-v="${n.id}" class="text-red-400 hover:underline">លុប</button></div></div>`).join(''):'<p class="text-sm text-slate-400 text-center py-6">មិនទាន់មានកំណត់ត្រាទេ។ សរសេរខាងលើ ហើយចុច «ចុះផ្សាយ»។</p>');rm($('#pane'));
+  $('#nph').onchange=async e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)await nPhoto(fs)};
 }
-A.nsave=async()=>{const k=view,t=$('#nt').value.trim(),b=$('#nb').value.trim();if(!b&&!t)return toast('សូមសរសេរអ្វីមួយសិន');const d=sd(k);d.nl=d.nl||[];if(NEDIT){const n=d.nl.find(x=>x.id==NEDIT);if(n){n.t=t;n.b=b;n.d=today()}NEDIT=null}else d.nl.push({id:Date.now().toString(36),t,b,d:today(),ts:Date.now(),pin:0});await save(k);toast('បានចុះផ្សាយ ✓');nlist()};
+// photos of handwritten (or printed) notes -> the picture model copies the text -> the text model tidies it into Markdown notes with formulas; the student checks it in the editor before saving
+async function nPhoto(fs){
+  const k=view;if(needNet())return;
+  const imgs=[];for(const f of fs.slice(0,4)){const u=await shrink(f,1600,.85);if(u)imgs.push({u})}
+  if(!imgs.length)return toast('មិនអាចអានរូបបានទេ');
+  if(fs.length>4)toast('ប្រើបានអតិបរមា 4 រូបម្តង — ប្រើ 4 រូបដំបូង');
+  const txs=await readPhotos(imgs),raw=txs.filter(Boolean).join('\n\n').trim();
+  if(raw.length<15){endProg();return toastL('មិនអាចអានអត្ថបទពីរូបបានទេ'+(PHERR?' ('+String(PHERR).slice(0,80)+')':'')+' — សូមថតឱ្យច្បាស់ ហើយព្យាយាមម្តងទៀត')}
+  prog('✍️ AI កំពុងរៀបចំកំណត់ត្រាឱ្យស្អាត…');
+  const r=await ask([{role:'system',content:sys(k)+" You tidy a student's handwritten or printed notes into clean study notes in Markdown. Keep EVERYTHING the student wrote, in the same order; do NOT add facts, explanations or examples and do NOT translate or summarise. Fix only obvious reading mistakes (spelling, subscripts, symbols). Use ## headings for the student's own titles, - bullets for lists and **bold** for key terms the student underlined or stressed. "+(SCI.has(k)?MATHF+' ':'')+"Reply with a first line 'TITLE: <a short title of 2 to 8 words>' and then the notes. Write only Khmer, English, digits and symbols: never Thai, Lao or Chinese."},{role:'user',content:'Tidy these notes:\n"""'+raw.slice(0,12000)+'"""'}],false,false,t=>t.trim().length>20,undefined,{effort:'low',mt:4200});
+  endProg();
+  let title='',body=raw,md=false;
+  if(r){const m=r.match(/^\s*TITLE\s*[:：]\s*(.+)$/im);title=m?ux(m[1]).slice(0,80):'';body=fixTex(noTH(r.replace(/^\s*TITLE\s*[:：].*\n?/im,'').trim()));md=body.length>10;if(!md)body=raw}
+  if(view!=k||tab!='notes'||!$('#nb'))return toast('✅ រួចរាល់ — បើកផ្ទាំង «កំណត់ត្រា» ហើយសាកម្តងទៀត');
+  NEDIT=null;NMD=md;$('#nt').value=title||'📷 កំណត់ត្រាពីរូបថត '+today();$('#nb').value=body;$('#nb').rows=14;$('#nb').scrollIntoView({block:'center',behavior:'smooth'});
+  toastL('✅ AI វាយរួចហើយ — សូមពិនិត្យ និងកែបាន រួចចុច «ចុះផ្សាយ» ដើម្បីរក្សាទុក'+(md?'':' (រក្សាអត្ថបទដើម ព្រោះរៀបចំមិនបាន)'));
+}
+A.nsave=async()=>{const k=view,t=$('#nt').value.trim(),b=$('#nb').value.trim();if(!b&&!t)return toast('សូមសរសេរអ្វីមួយសិន');const d=sd(k);d.nl=d.nl||[];if(NEDIT){const n=d.nl.find(x=>x.id==NEDIT);if(n){n.t=t;n.b=b;n.d=today()}NEDIT=null}else d.nl.push({id:Date.now().toString(36),t,b,...(NMD?{md:1}:{}),d:today(),ts:Date.now(),pin:0});NMD=false;await save(k);toast('បានចុះផ្សាយ ✓');nlist()};
 A.nedit=id=>{const n=(sd(view).nl||[]).find(x=>x.id==id);if(!n)return;NEDIT=id;$('#nt').value=n.t||'';$('#nb').value=n.b||'';$('#nb').focus();window.scrollTo({top:0,behavior:'smooth'});toast('កំពុងកែសម្រួល — ចុច «ចុះផ្សាយ» ដើម្បីរក្សាទុក')};
 A.npin=async id=>{const n=(sd(view).nl||[]).find(x=>x.id==id);if(n){n.pin=n.pin?0:1;await save(view);nlist()}};
 A.ncopy=id=>{const n=(sd(view).nl||[]).find(x=>x.id==id);if(n)navigator.clipboard?.writeText((n.t?n.t+'\n':'')+(n.b||'')).then(()=>toast('បានចម្លង ✓'))};
 A.ndel=async id=>{if(!confirm('លុបកំណត់ត្រានេះឬ?'))return;const d=sd(view);d.nl=(d.nl||[]).filter(x=>x.id!=id);await save(view);nlist()};
-A.nclr=()=>{$('#nt').value='';$('#nb').value='';NEDIT=null};
+A.nclr=()=>{$('#nt').value='';$('#nb').value='';NEDIT=null;NMD=false};
 A.nprint=()=>printDoc(subj(view)[1]+' · កំណត់ត្រា',(sd(view).nl||[]).map(n=>'<h3>'+esc(String(n.t||'កំណត់ត្រា').replace(/^💬\s*/,''))+'</h3>'+(n.md?'<div class="md">'+md(n.b||'')+'</div>':'<p style="white-space:pre-wrap">'+esc(n.b||'')+'</p>')).join(''));
 // ---------- WEAK-TOPIC REPORT: the AI reads the mistakes and quiz results of one subject and says which lessons to revise ----------
 function parseWk(t){
@@ -1371,6 +1392,7 @@ function fixTex(t,dropTail){
   return stop?out.trimEnd():out;
 }
 const FOOT='📚 ឯកសារដែល AI បានអាន៖';
+const TT=(a,b)=>view=='eng'?b:a;
 // Removes inline source citations such as (តាមឯកសារ «IMG_1.jpg») from an AI answer. The "📚 …" footer is kept (keep=true) or dropped (keep=false).
 function cleanAI(t,keep=true){
   t=noTH(t);const i=t.indexOf('\n\n'+FOOT),foot=i>=0?t.slice(i):'';let b=i>=0?t.slice(0,i):t;
@@ -1406,6 +1428,7 @@ const rm=el=>{
   try{el.querySelectorAll('.katex-error').forEach(x=>{const sp=document.createElement('span');sp.textContent=plainTex(x.textContent);x.replaceWith(sp)})}catch(e){}
 };
 
+let LASTI=-1;
 const bub=(m,i)=>m.role=='user'
   ?`<div class="ml-10 rounded-2xl rounded-br-sm p-3.5 text-sm leading-relaxed bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow">${m.imgs?.length?`<div class="flex flex-wrap gap-1.5 mb-2">${m.imgs.map((t,j)=>`<button data-a="cimg" data-v="${i}|${j}" class="block rounded-xl overflow-hidden border border-white/25" aria-label="មើលរូបធំ"><img src="${t}" alt="" class="block ${m.imgs.length==1?'h-40':'h-24'} w-auto max-w-[12rem] object-cover"></button>`).join('')}</div>`:m.ni?`<p class="text-xs opacity-80 mb-1">📷 ${m.ni} រូប</p>`:''}${esc(m.content)}</div>`
   :`<div class="mr-3 rounded-2xl rounded-bl-sm p-3.5 text-sm leading-relaxed glass-soft">
@@ -1418,9 +1441,11 @@ const bub=(m,i)=>m.role=='user'
         ${SCI.has(view)?`<button data-a="svmsg" data-v="${i}" class="hover:text-emerald-300 flex items-center gap-1"><i class="fa-solid fa-bookmark"></i>ទុកក្នុងរូបមន្ត</button>`:''}
         <span class="ml-auto text-[11px] text-slate-500">${m.by?esc(m.by):''}</span>
       </div>
+      ${String(m.content).startsWith('⚠')?'':`<div class="flex flex-wrap items-center gap-1.5 mt-2 text-xs"><span class="text-slate-500">${TT('ធ្វើជា៖','Turn into:')}</span><button data-a="m2c" data-v="${i}" class="chip">🃏 ${TT('ប័ណ្ណ','Cards')}</button><button data-a="m2q" data-v="${i}" class="chip">❓ ${TT('សំណួរ','Quiz')}</button><button data-a="msimp" data-v="${i}" class="chip">💡 ${TT('ពន្យល់ឱ្យងាយជាងនេះ','Explain simpler')}</button></div>`}
+      ${HINT&&i==LASTI&&!String(m.content).startsWith('⚠')?`<div class="flex flex-wrap items-center gap-1.5 mt-2 text-xs"><button data-a="hmore" class="chip text-amber-300 border-amber-500/40">💡 ${TT('ជំនួយបន្ថែម','More hint')}</button><button data-a="hfull" class="chip text-emerald-300 border-emerald-500/40">✅ ${TT('ចម្លើយពេញ','Full answer')}</button></div>`:''}
     </div>`;
 
-const draw=(el,c,wait)=>{if(!el)return;el.innerHTML=c.map(bub).join('')+(wait?'<div class="text-xs text-blue-300 animate-pulse py-2"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>គ្រូ AI កំពុងគិត និងសរសេរចម្លើយ…</div>':'');rm(el);el.scrollTop=1e9};
+const draw=(el,c,wait)=>{if(!el)return;LASTI=c.length-1;el.innerHTML=c.map(bub).join('')+(wait?'<div class="text-xs text-blue-300 animate-pulse py-2"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>គ្រូ AI កំពុងគិត និងសរសេរចម្លើយ…</div>':'');rm(el);el.scrollTop=1e9};
 const shrink=(f,mx=1280,q=.82)=>new Promise(r=>{const i=new Image(),u=URL.createObjectURL(f),t=setTimeout(()=>{URL.revokeObjectURL(u);r(null)},15000);i.onload=()=>{clearTimeout(t);const k=Math.min(1,mx/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(i.width*k));c.height=Math.max(1,Math.round(i.height*k));const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);r(c.toDataURL('image/jpeg',q))};i.onerror=()=>{clearTimeout(t);URL.revokeObjectURL(u);r(null)};i.src=u});
 
 const CH=[
@@ -1471,7 +1496,7 @@ function autoLearn(k){const d=sd(k);if(LRN[k]||!d.files.some(f=>f.n&&!f.pend&&!(
 function ai(){
   const k=view,cc=ck(k),c=chat[cc]||[];if(AIK!==k){IMGS=[];ATT=null;AIK=k}
   $('#pane').innerHTML=`<div class="flex gap-2 mb-2">${srcSel(k,true)}<button data-a="aopt" class="btn btn-sec px-3" title="ជម្រើស" aria-label="ជម្រើស"><i class="fa-solid fa-sliders"></i></button>${c.length?`<button data-a="clrai" class="btn btn-sec px-3" title="សម្អាតការសន្ទនា"><i class="fa-solid fa-broom"></i></button>`:''}</div>
-  <div id="aopt" class="${AOPT?'':'hide '}glass-soft p-2.5 mb-2 flex flex-wrap gap-2 text-xs"><button data-a="sty" class="chip">✍️ ចម្លើយ៖ ${STYS[STY][0]}</button><button data-a="strict" class="chip">${STRICT?'🔒 តាមឯកសារតែប៉ុណ្ណោះ៖ បើក':'🔓 តាមឯកសារតែប៉ុណ្ណោះ៖ បិទ'}</button>${SCI.has(k)?`<button data-a="vfy" class="chip">${VERIFY?'🔍 ពិនិត្យចម្លើយ២ដង៖ បើក':'🔍 ពិនិត្យចម្លើយ២ដង៖ បិទ'}</button>`:''}</div>
+  <div id="aopt" class="${AOPT?'':'hide '}glass-soft p-2.5 mb-2 flex flex-wrap gap-2 text-xs"><button data-a="sty" class="chip">✍️ ចម្លើយ៖ ${STYS[STY][0]}</button><button data-a="strict" class="chip">${STRICT?'🔒 តាមឯកសារតែប៉ុណ្ណោះ៖ បើក':'🔓 តាមឯកសារតែប៉ុណ្ណោះ៖ បិទ'}</button><button data-a="hint" class="chip">${HINT?'🪜 ជំនួយបន្តិចម្តងៗ៖ បើក':'🪜 ជំនួយបន្តិចម្តងៗ៖ បិទ'}</button>${SCI.has(k)?`<button data-a="vfy" class="chip">${VERIFY?'🔍 ពិនិត្យចម្លើយ២ដង៖ បើក':'🔍 ពិនិត្យចម្លើយ២ដង៖ បិទ'}</button>`:''}</div>
   <div id="cl" class="space-y-3 mb-3 min-h-[32vh] max-h-[54vh] overflow-y-auto pr-1"><p class="text-sm text-slate-400 text-center py-6">សួរមេរៀន ឬលំហាត់អ្វីក៏បាន — ឬចុច ✅ ដើម្បីឱ្យ AI ពិនិត្យការងាររបស់អ្នក។</p></div>
   <div id="ckw" class="mb-2.5"></div>
   <div class="flex flex-wrap gap-1.5 mb-2.5"><button data-a="cktoggle" class="chip text-emerald-300 border-emerald-500/40 font-semibold">✅ ពិនិត្យការងារខ្ញុំ</button>${chs().map(([kh],i)=>i==2&&!SCI.has(view)?'':`<button data-a="chip" data-v="${i}" class="chip">${kh}</button>`).join("")}${SCI.has(view)?'<button data-a="symt" class="chip" title="និមិត្តសញ្ញា">Σ √</button>':''}</div>
@@ -1496,6 +1521,9 @@ function ai(){
 }
 A.rmat=()=>{ATT=null;$('#pa').classList.add('hide')};
 A.aopt=()=>{AOPT=!AOPT;$('#aopt')?.classList.toggle('hide',!AOPT)};
+A.hint=()=>{HINT=!HINT;toast(HINT?'🪜 គ្រូ AI នឹងផ្តល់ជំនួយម្តងបន្តិចៗ — ចុច «ចម្លើយពេញ» ពេលចង់បានដំណោះស្រាយ':'បិទជំនួយបន្តិចម្តងៗ — គ្រូ AI នឹងឆ្លើយពេញលេញ');ai()};
+A.hmore=()=>{$('#ci').value=TT('សូមជំនួយបន្ថែមមួយកម្រិតទៀត','One more hint, please');A.send()};
+A.hfull=async()=>{HFULL=1;$('#ci').value=TT('ចម្លើយពេញ — សូមបង្ហាញដំណោះស្រាយពេញលេញនៃលំហាត់ខាងលើ។','Full answer: please show the complete solution of the exercise above.');try{await A.send()}finally{HFULL=0}};
 A.vfy=()=>{VERIFY=!VERIFY;toast(VERIFY?'AI នឹងពិនិត្យចម្លើយម្តងទៀតមុនបង្ហាញ (យឺតជាង តែត្រឹមត្រូវជាង)':'បិទការពិនិត្យពីរដង');ai()};
 A.sty=()=>{STY=(STY+1)%STYS.length;ai()};
 A.strict=()=>{STRICT=!STRICT;toast(STRICT?'AI នឹងឆ្លើយតាមតែឯកសារ និងរូបថតរបស់អ្នក':'AI ប្រើឯកសារជាមុន ហើយបំពេញដោយចំណេះដឹងរបស់វា');ai()};
@@ -1527,7 +1555,7 @@ A.send=async()=>{
   if(FM(k)&&ctx.trim().length<30){c.push({role:'assistant',content:'⚠ AI មិនអាចអានអត្ថបទពីឯកសារនេះបានទេ (អក្សរខ្មែរក្នុង PDF អាចខូច)។ ចុច «👁 មើលអត្ថបទដែល AI អាន» ដើម្បីពិនិត្យ ឬលុបឯកសារ រួចផ្ទុកឡើងម្តងទៀត — ប្រព័ន្ធនឹងស្កេនទំព័រដោយ AI។'});PEND[cc]=0;saveChat(cc);draw($('#cl'),c);return}
   const h=c.filter(m=>!(m.role=='assistant'&&String(m.content).startsWith('⚠'))).slice(-10); // error bubbles are not sent back to the model
   if(att)h[h.length-1]={role:'user',content:(q||(k=='eng'?'Please read, summarize and answer questions about this file.':'សូមអាន សង្ខេប និងឆ្លើយសំណួរពីឯកសារនេះ។'))+'\n\n[ឯកសារភ្ជាប់៖ '+att.name+']\n"""'+att.t+'"""'};
-  const mkSM=cx=>[{role:'system',content:sys(k)+STYS[STY][1]+(imgs.length?'':digest(k))+(FM(k)?' SINGLE-FILE MODE: use ONLY the excerpts from the one file the student selected. Never use other lessons or files, or earlier chat about other files. If the excerpts do not contain the answer, say "'+(k=='eng'?'Not in this file':'មិនមានក្នុងឯកសារនេះ')+'" in one short sentence, then answer from general knowledge of the subject and mark it "'+(k=='eng'?'(general knowledge)':'(ចំណេះដឹងទូទៅ)')+'".':'')+(STRICT?' STRICT MODE: answer ONLY from the excerpts below. If they do not contain the answer, reply exactly "'+(k=='eng'?'Not in the file':'មិនមានក្នុងឯកសារ')+'" and ask the student to upload or photograph the page. Do not use outside knowledge.':'')+(cx?`\n\nឯកសារ និងកំណត់ត្រារបស់សិស្ស (ប្រើជាប្រភពសំខាន់)៖\n"""${cx.slice(0,imgs.length?3600:9000)}"""`:'')}];
+  const mkSM=cx=>[{role:'system',content:sys(k)+STYS[STY][1]+(hmode()?HINTRULE(k):'')+(imgs.length?'':digest(k))+(FM(k)?' SINGLE-FILE MODE: use ONLY the excerpts from the one file the student selected. Never use other lessons or files, or earlier chat about other files. If the excerpts do not contain the answer, say "'+(k=='eng'?'Not in this file':'មិនមានក្នុងឯកសារនេះ')+'" in one short sentence, then answer from general knowledge of the subject and mark it "'+(k=='eng'?'(general knowledge)':'(ចំណេះដឹងទូទៅ)')+'".':'')+(STRICT?' STRICT MODE: answer ONLY from the excerpts below. If they do not contain the answer, reply exactly "'+(k=='eng'?'Not in the file':'មិនមានក្នុងឯកសារ')+'" and ask the student to upload or photograph the page. Do not use outside knowledge.':'')+(cx?`\n\nឯកសារ និងកំណត់ត្រារបស់សិស្ស (ប្រើជាប្រភពសំខាន់)៖\n"""${cx.slice(0,imgs.length?3600:9000)}"""`:'')}];
   // an answer that stopped at the token limit is continued from its last full line — it is never shown half-written
   const finish=async(a,hh,sm)=>{
     for(let n=0;a&&LASTCUT&&n<2;n++){
@@ -1540,7 +1568,7 @@ A.send=async()=>{
   };
   // the second look gets the same question text and may replace the answer only with a complete one
   const verify=async(a,qq,cx)=>{
-    if(!(a&&VERIFY&&SCI.has(k)))return a;
+    if(!(a&&VERIFY&&SCI.has(k))||hmode())return a;
     prog('🔍 កំពុងពិនិត្យចម្លើយម្តងទៀត…');
     const v=await ask([{role:'system',content:'You are a strict '+subj(k)[2]+' answer checker for Grade 12 BacII. Review the tutor answer to the student question. The question may have been transcribed from a photo and can contain small reading errors: interpret it sensibly. Recompute every calculation, and check formulas, logic and definitions against the excerpts (the student\'s own course material is the authority). Every numbered question and every lettered part (ក. ខ. គ. ឃ.) must be answered and the answer must address exactly what that part asks. If everything is correct reply with exactly: OK . Otherwise reply with the COMPLETE corrected answer only (same Khmer language and format, math in LaTeX, never shorter than the original, no commentary about the checking). Write only Khmer, English and maths: never Chinese, Thai or Lao letters.'},{role:'user',content:'QUESTION:\n'+qq+(cx?'\n\nEXCERPTS:\n'+cx.slice(0,3000):'')+'\n\nTUTOR ANSWER:\n'+a}],false,false,null,undefined,{effort:'medium',mt:4200});
     if(v){const t=v.trim(),bad=LASTCUT;WHO+=' · ✓ពិនិត្យ';if(!/^\s*OK[.!]?\s*$/i.test(t)&&t.length>20&&!bad&&t.length>=a.length*.55)return t}
@@ -1557,8 +1585,8 @@ A.send=async()=>{
         if(!txs[j]){outs.push((k=='eng'?'⚠ Photo ':'⚠ រូបទី ')+(j+1)+(k=='eng'?' could not be read — please send a clearer photo.':' អានមិនបានទេ — សូមថតម្តងទៀតឱ្យច្បាស់ ឬរង់ចាំបន្តិច'+(PHERR?' ('+String(PHERR).slice(0,90)+')':'')+'។'));continue}
         prog((k=='eng'?'🧠 Solving photo ':'🧠 កំពុងស្រាយរូបទី ')+(j+1)+'/'+imgs.length+'…');
         const cx=await getSrc(k,srcOf(k),(q+' '+txs[j]).slice(0,2200));allSrc.push(...LASTSRC);
-        const sm=mkSM(cx);sm[0].content+=' The exercise below was transcribed from the student\'s photo by a reading tool, so it may contain small reading errors (subscripts, charges, Khmer spelling): interpret formulas sensibly (for example "MnO4-" means MnO₄⁻) but never change the question. Answer EVERY numbered question and EVERY lettered part (ក. ខ. គ. ឃ.) in order, and make each answer address exactly what that part asks. Use the definitions, method and notation of the student\'s course excerpts first.';
-        const ins=(q?q+'\n':'')+(k=='eng'?'Solve all the exercises below correctly, one part at a time, in order.':'សូមដោះស្រាយលំហាត់ទាំងអស់ខាងក្រោមឱ្យត្រឹមត្រូវ មួយសំណួរ និងមួយចំណុច (ក. ខ. គ.) ម្តងៗតាមលំដាប់ ជាភាសាខ្មែរ។')+'\n\n<exercises'+(imgs.length>1?' photo="'+(j+1)+'/'+imgs.length+'"':'')+'>\n'+txs[j]+'\n</exercises>';
+        const sm=mkSM(cx);sm[0].content+=' The exercise below was transcribed from the student\'s photo by a reading tool, so it may contain small reading errors (subscripts, charges, Khmer spelling): interpret formulas sensibly (for example "MnO4-" means MnO₄⁻) but never change the question.'+(hmode()?'':' Answer EVERY numbered question and EVERY lettered part (ក. ខ. គ. ឃ.) in order, and make each answer address exactly what that part asks. Use the definitions, method and notation of the student\'s course excerpts first.');
+        const ins=(q?q+'\n':'')+(hmode()?(k=='eng'?'Do NOT solve these. Give only hint 1 for the first part of each exercise below.':'កុំដោះស្រាយ។ សូមផ្តល់តែជំនួយទី ១ សម្រាប់ចំណុចទីមួយនៃលំហាត់នីមួយៗខាងក្រោម។'):k=='eng'?'Solve all the exercises below correctly, one part at a time, in order.':'សូមដោះស្រាយលំហាត់ទាំងអស់ខាងក្រោមឱ្យត្រឹមត្រូវ មួយសំណួរ និងមួយចំណុច (ក. ខ. គ.) ម្តងៗតាមលំដាប់ ជាភាសាខ្មែរ។')+'\n\n<exercises'+(imgs.length>1?' photo="'+(j+1)+'/'+imgs.length+'"':'')+'>\n'+txs[j]+'\n</exercises>';
         const hh=h.slice(0,-1).slice(-4),um=[{role:'user',content:ins}];
         let a=await ask([...sm,...hh,...um],false,false,null,undefined,{effort:'medium',mt:3600});
         a=await finish(a,[...hh,...um],sm);
@@ -1585,6 +1613,32 @@ A.send=async()=>{
   if(r){const sv=imgs.map((x,j)=>[x,txs[j]]).filter(([x])=>x.s).slice(0,3);if(sv.length)(async()=>{for(const [x,t] of sv)await saveShot(k,x.u,t)})()}
   if(view==k&&tab=='ai'&&ck(k)==cc)draw($('#cl'),c);
 };
+// ---------- an AI answer -> flashcards / questions / a simpler explanation (buttons under every tutor answer) ----------
+const msgTitle=t=>dname('💬 '+(t.replace(/\$\$[\s\S]*?\$\$|\$[^$\n]*\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)/g,' ').replace(/[#*>`_|\\]/g,'').split('\n').map(x=>x.replace(/^[-\s]+/,'').replace(/\s+/g,' ').trim()).find(x=>x.length>2)||'ចម្លើយ AI').slice(0,40));
+const MSGT=i=>cleanAI(chat[ck(view)]?.[i]?.content||'',false).trim();
+A.m2c=async(i,b)=>{
+  const k=view,t=MSGT(i);if(!t||needNet())return;const n=Math.max(3,Math.min(8,Math.round(t.length/260)));
+  if(b)b.disabled=true;toast('🃏 AI កំពុងបង្កើតប័ណ្ណពីចម្លើយនេះ…');
+  const cs=await genMany(n,'កំពុងបង្កើតប័ណ្ណពីចម្លើយ',async(m,prev)=>{
+    const r=await ask([{role:'system',content:sys(k)+' Output ONLY '+m+' flashcards in this exact plain-text format, each separated by a line containing only ---. No JSON, no code fences.\nF: <a question or term>\nB: <a short clear answer, under 30 words>\nReplace each <…> with the real text — never write the < > symbols or the words front/back. Write only Khmer and English, never Thai, Lao or Chinese. Use ONLY facts that are in the given text; add nothing new.\n'+(SCI.has(k)?MATHF+' ':'')+LQ(k)+(prev.length?' Do NOT repeat these: '+prev.join(' | ').slice(0,1200)+'.':'')},{role:'user',content:`Make ${m} flashcards from this text:\n"""${t.slice(0,6000)}"""`}],false,false,x=>parseCards(x).length>0,undefined,{mt:1500+m*260,effort:'low'});
+    return parseCards(r)},'f');
+  if(b)b.disabled=false;
+  if(!cs.length)return toast('មិនអាចបង្កើតប័ណ្ណបានទេ '+(ERR||'សូមព្យាយាមម្តងទៀត'));
+  const d=sd(k),g=NID();d.dn={...(d.dn||{}),[g]:{t:msgTitle(t)}};
+  d.cards=[...(d.cards||[]),...cs.map(x=>({...x,g,box:1,due:today()}))].slice(-1000);await save(k);toast('✅ បានបង្កើត '+cs.length+' ប័ណ្ណ — មើលក្នុងផ្ទាំង «ប័ណ្ណចងចាំ»');
+};
+A.m2q=async(i,b)=>{
+  const k=view,t=MSGT(i);if(!t||needNet())return;if(GENQ[k]&&Date.now()-GENQ[k]<6e5)return toast('កំពុងបង្កើតសំណួរ… សូមរង់ចាំបន្តិច');
+  const n=Math.max(3,Math.min(6,Math.round(t.length/350)));GENQ[k]=Date.now();if(b)b.disabled=true;toast('❓ AI កំពុងបង្កើតសំណួរពីចម្លើយនេះ…');
+  const qs=await genMany(n,'កំពុងបង្កើតសំណួរពីចម្លើយ',async(m,prev)=>{
+    const r=await ask([{role:'system',content:sys(k)+qPrompt(k,'mix',m,'medium')+' Use ONLY facts that are in the given text; add nothing new.'+(prev.length?' Do NOT repeat these questions: '+prev.join(' | ').slice(0,1200)+'.':'')},{role:'user',content:`Make ${m} questions from this text:\n"""${t.slice(0,6000)}"""`}],false,false,x=>parseQ2(x,k).length>0,undefined,{mt:2200+m*520,effort:'medium'});
+    return await verifyQuiz(k,parseQ2(r,k))},'q');
+  if(b)b.disabled=false;GENQ[k]=0;
+  if(!qs.length)return toast('មិនអាចបង្កើតសំណួរបានទេ '+(ERR||'សូមព្យាយាមម្តងទៀត'));
+  const sid=NID();setQ({k,qs,i:0,s:0,sid,t:''});await qsLoad(k);QSETS[k].unshift({id:sid,t:msgTitle(t),d:today(),qs:qs.map(slimQ)});await qsSave(k);
+  if(view==k){tab='quiz';render()}else toast('✅ សំណួររួចរាល់ — បើកផ្ទាំង «សំណួរ»');
+};
+A.msimp=i=>{const t=MSGT(i);if(!t)return;const sn=t.replace(/\s+/g,' ').slice(0,140);$('#ci').value=TT('សូមពន្យល់ចម្លើយនេះម្តងទៀតឱ្យងាយយល់ជាងនេះ ដោយប្រើពាក្យសាមញ្ញ និងឧទាហរណ៍ក្នុងជីវិតពិត៖ «'+sn+'…»','Please explain this answer again in simpler words, with a real-life example: "'+sn+'…"');A.send()};
 A.chip=i=>{const c=chs()[i];$('#ci').value=view=='eng'?c[1]:c[1]+' (មុខវិជ្ជា '+subj(view)[1]+')';if(c[2]){toast('ថតរូបលំហាត់ និងចម្លើយរបស់អ្នក រួចចុចផ្ញើ');$('#ph').click();return}A.send()};
 
 // ---------- KEY TERMS: the 8th tab of the six subjects that have no formulas (Khmer, History, Geography, Earth Science, Civics, English) ----------
@@ -2299,6 +2353,7 @@ function quiz(){
     <div class="flex gap-2"><input id="qt" class="inp" placeholder="ប្រធានបទ"><button data-a="mk" class="btn whitespace-nowrap"><i class="fa-solid fa-wand-magic-sparkles"></i>បង្កើតសំណួរ</button></div>
     <div class="flex gap-2"><input id="qn" type="number" min="1" value="10" class="inp" style="max-width:120px" placeholder="ចំនួនសំណួរ" title="ចំនួនសំណួរ"><select id="ql" class="inp"><option value="easy">កម្រិតងាយ</option><option value="medium" selected>កម្រិតមធ្យម</option><option value="hard">កម្រិតពិបាក (បាក់ឌុប)</option></select></div>
     <div class="flex gap-2"><select id="qk" class="inp min-w-0" title="ប្រភេទសំណួរ">${QTYPES.map(([v,t])=>`<option value="${v}">${t}</option>`).join('')}</select><label class="btn btn-sec cursor-pointer whitespace-nowrap" title="ថត ឬជ្រើសរូប ដើម្បីបង្កើតសំណួរពីរូបភាព"><i class="fa-solid fa-camera"></i>រូបថត<input id="qph" type="file" accept="image/*" multiple class="hide"></label><button data-a="mkws" class="btn btn-sec whitespace-nowrap" title="បង្កើតសន្លឹកលំហាត់សម្រាប់បោះពុម្ព (មានចម្លើយនៅទំព័រចុង)"><i class="fa-solid fa-print"></i>សន្លឹកលំហាត់</button></div>
+    <button data-a="mklk" class="btn btn-sec w-full" title="AI ទស្សន៍ទាយសំណួរដែលទំនងចេញក្នុងប្រឡងបាក់ឌុប ពីមេរៀនរបស់អ្នក">🔮 សំណួរទំនងចេញប្រឡង</button>
     <div class="phc">${phChip(k)}</div>
   </div>
   <div id="qz"></div>
@@ -2393,7 +2448,7 @@ A.qclear=()=>{const k=view;QSES[k]=null;qSave(k);Q=null;quiz()};
 // the set is handed over as a small file instead that a classmate imports with «📥».
 const NID=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 const dname=t=>String(t||'').replace(/\s+/g,' ').trim().slice(0,60);
-const defTitle=(top,kd,n)=>dname(top)||((kd=='q'?'សំណួរ ':kd=='w'?'សន្លឹកលំហាត់ ':'ប័ណ្ណ ')+today()+' ('+n+')');
+const defTitle=(top,kd,n)=>dname(top)||((kd=='q'?'សំណួរ ':kd=='w'?'សន្លឹកលំហាត់ ':kd=='l'?'🔮 សំណួរទំនងចេញ ':'ប័ណ្ណ ')+today()+' ('+n+')');
 const safeT=x=>String(x??'').replace(/(?:javascript|vbscript|data)\s*:/gi,'').slice(0,1200).trim(); // text from a classmate is data: no script links
 const cleanQ=a=>(Array.isArray(a)?a:[]).map(x=>{
   if(!x||typeof x!='object')return null;const q=safeT(x.q),why=safeT(x.why);if(!q)return null;
@@ -2411,7 +2466,7 @@ const qsSave=k=>setDoc(qsRef(k),{j:JSON.stringify((QSETS[k]||[]).slice(0,30))}).
 const sbtn=(a,v,ic,t,cl='')=>`<button data-a="${a}" data-v="${v}" title="${t}" aria-label="${t}" class="${cl||'text-slate-300 hover:text-white'}"><i class="fa-solid ${ic}"></i></button>`;
 function drawQS(){
   const k=view,z=$('#qsw');if(!z)return;const L=QSETS[k]||[];
-  z.innerHTML=L.length?`<details class="mt-3 glass-soft p-3"><summary class="cursor-pointer text-sm font-semibold">📂 ឈុតសំណួររបស់ខ្ញុំ (${L.length})</summary><div class="space-y-2 mt-2.5 max-h-[45vh] overflow-y-auto pr-1">${L.map(x=>`<div class="rounded-xl p-2.5 bg-black/10 text-sm flex items-center justify-between gap-2"><button data-a="qsplay" data-v="${x.id}" class="min-w-0 text-left"><span class="font-semibold break-words">${esc(x.t)}</span><span class="block text-xs text-slate-400">${x.qs.length} សំណួរ · ${esc(x.d||'')}${x.ws?' · 🖨 សន្លឹកលំហាត់':''}${x.sh?' · 👥 បានចែករំលែក':''}${x.from?' · ពី '+esc(x.from):''} · ចុចដើម្បីធ្វើម្តងទៀត</span></button><span class="flex gap-3.5 shrink-0 text-sm">${sbtn('qsprint',x.id,'fa-print','បោះពុម្ពជាសន្លឹកលំហាត់')}${sbtn('qsren',x.id,'fa-pen','ប្តូរឈ្មោះ')}${sbtn('qssh',x.id,'fa-share-nodes','ចែករំលែក')}${sbtn('qsdel',x.id,'fa-trash','លុប','text-red-400')}</span></div>`).join('')}</div></details>`:'';
+  z.innerHTML=L.length?`<details class="mt-3 glass-soft p-3"><summary class="cursor-pointer text-sm font-semibold">📂 ឈុតសំណួររបស់ខ្ញុំ (${L.length})</summary><div class="space-y-2 mt-2.5 max-h-[45vh] overflow-y-auto pr-1">${L.map(x=>`<div class="rounded-xl p-2.5 bg-black/10 text-sm flex items-center justify-between gap-2"><button data-a="qsplay" data-v="${x.id}" class="min-w-0 text-left"><span class="font-semibold break-words">${esc(x.t)}</span><span class="block text-xs text-slate-400">${x.qs.length} សំណួរ · ${esc(x.d||'')}${x.ws?' · 🖨 សន្លឹកលំហាត់':''}${x.lk?' · 🔮 ទំនងចេញ':''}${x.sh?' · 👥 បានចែករំលែក':''}${x.from?' · ពី '+esc(x.from):''} · ចុចដើម្បីធ្វើម្តងទៀត</span></button><span class="flex gap-3.5 shrink-0 text-sm">${sbtn('qsprint',x.id,'fa-print','បោះពុម្ពជាសន្លឹកលំហាត់')}${sbtn('qsren',x.id,'fa-pen','ប្តូរឈ្មោះ')}${sbtn('qssh',x.id,'fa-share-nodes','ចែករំលែក')}${sbtn('qsdel',x.id,'fa-trash','លុប','text-red-400')}</span></div>`).join('')}</div></details>`:'';
 }
 const qsFind=id=>(QSETS[view]||[]).find(x=>x.id==id);
 A.qsplay=id=>{const x=qsFind(id);if(!x)return;setQ({k:view,qs:x.qs.map(q=>({...q,k:view})),i:0,s:0,sid:id});quiz();$('#qz')?.scrollIntoView({block:'center'})};
@@ -2421,15 +2476,17 @@ A.qsdel=async id=>{const x=qsFind(id);if(!x||!confirm('លុបឈុត «'+x.
 // ---------- PRINTABLE WORKSHEET: numbered exercises with ruled answer lines like the school sheets, answer key on the last page ----------
 function parseWs(t,k){
   return String(t||'').replace(/```[a-z]*/gi,'').split(/^\s*-{3,}\s*$/m).map(b=>{
-    const f={q:[],a:[],ln:0};let cur=null;
+    const f={q:[],a:[],w:[],ln:0};let cur=null;
     for(const l of b.split('\n')){let m;
       if(m=l.match(/^\s*Q\s*\d*\s*[:：.)]\s*(.*)$/i)){cur='q';f.q.push(m[1]);continue}
       if(m=l.match(/^\s*LINES\s*[:：]\s*(\d+)/i)){f.ln=+m[1];cur=null;continue}
       if(m=l.match(/^\s*(?:ANS|ANSWER|ចម្លើយ)\s*[:：]\s*(.*)$/i)){cur='a';f.a.push(m[1]);continue}
-      if(l.trim()){if(cur=='q')f.q.push(l);else if(cur=='a')f.a.push(l)}
+      if(m=l.match(/^\s*(?:WHY|REASON)\s*[:：]\s*(.*)$/i)){cur='w';f.w.push(m[1]);continue}
+      if(l.trim()){if(cur=='q')f.q.push(l);else if(cur=='a')f.a.push(l);else if(cur=='w')f.w.push(l)}
     }
     const q=ux(f.q.join('\n')),ans=ux(f.a.join('\n'));
-    return q&&ans&&!wrongLang(q+ans)?{ty:'short',q,ans,why:'',ln:Math.max(2,Math.min(10,f.ln||4)),k}:null;
+    const why=ux(f.w.join(' '));
+    return q&&ans&&!wrongLang(q+ans+why)?{ty:'short',q,ans,why,ln:Math.max(2,Math.min(10,f.ln||4)),k}:null;
   }).filter(Boolean);
 }
 // a second examiner solves every exercise of a science worksheet; one whose key is wrong is dropped (the loop then asks for a replacement)
@@ -2458,6 +2515,26 @@ A.mkws=async(_,b)=>{
   else toast('✅ សន្លឹកលំហាត់រួចរាល់ — បើកផ្ទាំង «សំណួរ» ដើម្បីបោះពុម្ព');
   if(ex.length<N)toastL('⚠ បានតែ '+ex.length+'/'+N+' លំហាត់ ('+(ERR?ERR.slice(0,70):'AI ឆ្លើយមិនគ្រប់')+') · ចុចម្តងទៀតដើម្បីបន្ថែម');
 };
+A.mklk=async(_,b)=>{
+  const k=view;if(needNet())return;if(GENQ[k]&&Date.now()-GENQ[k]<6e5)return toast('កំពុងបង្កើត… សូមរង់ចាំបន្តិច');
+  const N=Math.max(3,Math.min(20,Math.floor(+$('#qn').value||10))),LV=$('#ql').value;
+  GENQ[k]=Date.now();QOPT[k]={t:$('#qt').value,n:$('#qn').value,l:LV,ty:$('#qk')?.value||'mcq'};b.disabled=true;
+  $('#qz').innerHTML='<p class="text-sm text-slate-400">🔮 AI កំពុងវិភាគមេរៀនរបស់អ្នក និងទម្រង់ប្រឡងបាក់ឌុប… អ្នកអាចទៅផ្ទាំងផ្សេងបាន</p>';
+  const top=$('#qt').value.trim(),src=$('#src').value,ph=PHT[k],ctx=ph?phSlice(ph.t,0):await getSrc(k,src,top),pl=k=='eng'?'a. b. c.':'ក. ខ. គ.';
+  const ex=await genMany(N,'🔮 កំពុងទស្សន៍ទាយសំណួរ',async(n,prev,o)=>{
+    const cx=ph?phSlice(ph.t,o.rot):o.rot&&!top?await getSrc(k,src,top):ctx;
+    const r=await ask([{role:'system',content:sys(k)+' You are an experienced BacII (Cambodia, Grade 12) '+subj(k)[2]+' examiner who knows what the exam keeps asking. From the lesson material, write the '+n+' exam questions that are MOST LIKELY to be asked: the core definitions and laws, the formulas and calculation types that BacII papers repeat, and the reasoning questions on the key lessons. Most likely first. Output ONLY '+n+' blocks separated by a line containing only ---. Format of each block:\nQ: <the exam question; when it has parts, put every part on its own line and start it with '+pl+'>\nLINES: <a number from 2 to 8: ruled answer lines needed>\nANS: <the complete model answer with the key steps and the final result>\nWHY: <one short sentence: why this is likely to be in the exam>\nReplace each <…> with real text — never write the < > symbols. Write only Khmer and English, never Thai, Lao or Chinese. Solve every question yourself first and double-check the final results. '+(SCI.has(k)?MATHF+' ':'')+LQ(k)+(prev.length?' Do NOT repeat these questions: '+prev.join(' | ').slice(0,1500)+'.':'')},{role:'user',content:`Write the ${n} most likely ${LV} exam questions${top?` about: ${top}`:''}.${o.of>1?` (This is part ${o.part+1} of ${o.of}: cover different lessons from the other parts.)`:''}${cx?`\nLesson material:\n\"\"\"${cx.slice(0,5200)}\"\"\"`:''}`}],false,false,t=>parseWs(t,k).length>0,undefined,{rot:o.rot,mt:2400+n*800,effort:'medium'});
+    return await verifyWs(k,parseWs(r,k));
+  },'q');
+  b.disabled=false;GENQ[k]=0;const here=()=>view==k&&tab=='quiz'&&$('#qz');
+  if(!ex.length){if(here())$('#qz').innerHTML='<p class="text-sm text-amber-300">មិនអាចបង្កើតបានទេ '+esc(ERR||'សូមព្យាយាមម្តងទៀត')+'</p>';else toast('មិនអាចបង្កើតសំណួរទំនងចេញបានទេ');return}
+  const id=NID();await qsLoad(k);QSETS[k].unshift({id,t:defTitle(top,'l',ex.length),d:today(),qs:ex.map(slimQ),lk:1});await qsSave(k);
+  if(here()){
+    $('#qz').innerHTML=`<div class="glass-soft p-3.5"><p class="font-bold text-sm">🔮 សំណួរទំនងចេញប្រឡង (${ex.length})</p><p class="text-xs text-slate-400 mt-0.5 mb-1">ជាការទស្សន៍ទាយរបស់ AI ពីមេរៀនរបស់អ្នក និងទម្រង់ប្រឡងបាក់ឌុប — មិនមែនការធានាថានឹងចេញពិតទេ ប្រើជាការហាត់ត្រៀម។ ចុចសំណួរដើម្បីមើលចម្លើយគំរូ។</p>${ex.map((q,i)=>`<details class="mt-2 rounded-xl bg-black/10 p-2.5"><summary class="cursor-pointer text-sm whitespace-pre-line"><b>${i+1}.</b> ${esc(fixTex(q.q))}</summary><div class="md text-sm mt-2">${md(q.ans)}</div>${q.why?`<p class="text-xs text-amber-300 mt-1.5">🔮 ${esc(q.why)}</p>`:''}</details>`).join('')}<div class="flex flex-wrap gap-2 mt-3"><button data-a="qsplay" data-v="${id}" class="btn">▶ ហាត់ឆ្លើយ</button><button data-a="qsprint" data-v="${id}" class="btn btn-sec"><i class="fa-solid fa-print"></i>បោះពុម្ព</button><button data-a="lk2c" data-v="${id}" class="btn btn-sec">🃏 ធ្វើជាប័ណ្ណ</button></div></div>`;rm($('#qz'));drawQS();
+  }else toast('✅ សំណួរទំនងចេញរួចរាល់ — បើកផ្ទាំង «សំណួរ»');
+  if(ex.length<N)toastL('⚠ បានតែ '+ex.length+'/'+N+' សំណួរ ('+(ERR?ERR.slice(0,70):'AI ឆ្លើយមិនគ្រប់')+') · ចុចម្តងទៀតដើម្បីបន្ថែម');
+};
+A.lk2c=async id=>{const x=qsFind(id);if(!x)return;const d=sd(view),g=NID();d.dn={...(d.dn||{}),[g]:{t:dname(x.t)}};d.cards=[...(d.cards||[]),...x.qs.map(q=>({...cardOf(q),g,box:1,due:today()}))].slice(-1000);await save(view);toast('✅ បានបង្កើត '+x.qs.length+' ប័ណ្ណ — មើលក្នុងផ្ទាំង «ប័ណ្ណចងចាំ»')};
 function wsDoc(x,key=true){
   const k=x.k||view,en=k=='eng',TF=TFO(k),T=(a,b)=>en?b:a,kh=n=>en?String(n):String(n).replace(/\d/g,d=>'០១២៣៤៥៦៧៨៩'[d]),qm=t=>md(String(t||'').replace(/\n/g,'  \n')),L=x.qs||[];
   const css='<style>.ws .hd{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:14px;border:1px solid #9ca3af;border-radius:8px;padding:9px 12px;margin:6px 0 16px}.ws .hd span{flex:1;min-width:150px;border-bottom:1px dotted #6b7280;padding-bottom:14px}.ws .ex{break-inside:avoid;margin:0 0 18px}.ws .nm{font-weight:700;color:#1d4ed8}.ws .md{margin:2px 0 4px}.ws .an{font-weight:700;margin:6px 0 0}.ws .ln{border-bottom:1px solid #6b7280;height:30px}.ws .bl{display:inline-block;min-width:200px;border-bottom:1px solid #6b7280}.ws .op{display:grid;grid-template-columns:1fr 1fr;gap:2px 20px;margin:4px 0 4px}.ws .op div,.ws .mi{display:flex;gap:6px}.ws .op p,.ws .mi p{margin:0;display:inline}.ws table.mt{width:100%;border-collapse:collapse;margin:4px 0}.ws table.mt td{padding:3px 6px;vertical-align:top;width:50%}.ws .pg{page-break-before:always;break-before:page}.ws .k{margin:0 0 7px;break-inside:avoid}.ws .k .md{display:inline-block;vertical-align:top;max-width:92%}.ws .wy{font-size:12.5px;color:#4b5563}</style>';
