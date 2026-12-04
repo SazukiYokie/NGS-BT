@@ -1098,17 +1098,40 @@ async function hPdf(it){
     if(!want)break;const L=[];
     for(const p of h.pics||[]){
       if(tot)prog('📄 កំពុងរៀបចំរូបសម្រាប់ PDF '+(++done)+'/'+tot+'…');
-      const b=await getFileBlob(k,p).catch(()=>null),u=b?await shrink(b,1100,.72):null;u?L.push(u):miss++;
+      const b=await getFileBlob(k,p).catch(()=>null),u=b?await shrink(b,1400,.74):null;u?L.push(u):miss++;
     }
     imgs[hKey(h,k)]=L;
   }
   endProg();
-  const css='<style>.sm{font-size:13px;color:#334155;margin:0 0 12px}.hi{border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;margin:0 0 10px;break-inside:avoid}.hh{display:flex;gap:8px;align-items:flex-start;font-size:15px}.bx{font-size:18px;line-height:1.35}.tg{font-size:11px;padding:1px 7px;border-radius:99px;border:1px solid;margin-right:4px;white-space:nowrap}.hm{font-size:12px;color:#475569;margin:2px 0 0 26px}.hp{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 0 26px}.hp img{width:calc(50% - 4px);border:1px solid #e2e8f0;border-radius:6px;break-inside:avoid}</style>';
-  const rows=it.map(([h,k])=>{
-    const s=subj(k),L=imgs[hKey(h,k)]||[],d=h.done?null:dl(h),ty=hty(h);
-    return `<div class="hi"><div class="hh"><span class="bx">${h.done?'☑':'☐'}</span><div><b style="color:${s[4]}">${esc(s[1])}</b> ${ty.map(c=>`<span class="tg" style="color:${c[1]};border-color:${c[1]}">${esc(c[0])}</span>`).join('')}${esc(htitle(h))}</div></div><div class="hm">${[h.due?'ប្រគល់ '+esc(h.due)+(d?' · '+d[0]:''):'',(h.pics||[]).length?'📷 '+h.pics.length+' រូប':''].filter(Boolean).join(' · ')}</div>${L.length?`<div class="hp">${L.map(u=>`<img src="${u}" alt="">`).join('')}</div>`:''}</div>`;
-  }).join('');
-  printDoc(hTop(),css+`<p class="sm">ថ្ងៃទី ${esc(today())} · ${it.length} កិច្ចការ${CLS()?' · ថ្នាក់ '+esc(CLS()):''}</p>`+rows,w);
+  const T0=today(),dk=c=>`color:#1e293b;color:color-mix(in srgb,${c} 58%,#000)`,bg=c=>`background:${c}22`;
+  const fig=(u,i,n)=>`<figure><img src="${u}" alt=""><figcaption>រូបទី ${i+1}/${n}</figcaption></figure>`;
+  const cardOf=([h,k])=>{
+    const s=subj(k),L=imgs[hKey(h,k)]||[],d=h.done?null:dl(h),ty=hty(h),ti=htitle(h),n=(h.pics||[]).length;
+    const meta=[h.due?`<span>ប្រគល់ <b>${esc(h.due)}</b></span>`:'',d?`<span class="dd" style="color:${d[1]};border-color:${d[1]}">${esc(d[0])}</span>`:'',n?`<span>📷 ${n} រូប</span>`:''].filter(Boolean).join('');
+    return `<section class="cd${h.done?' fin':''}" style="--c:${s[4]}"><div class="k1"><div class="ch"><span class="bx${h.done?' on':''}">${h.done?'✓':''}</span><div class="cb"><div class="tp"><span class="sj" style="${bg(s[4])};${dk(s[4])}">${esc(s[1])}</span>${ty.map(c=>`<span class="ty" style="${bg(c[1])};${dk(c[1])}">${esc(c[0])}</span>`).join('')}</div>${ti?`<div class="tt">${esc(ti)}</div>`:ty.length?'':'<div class="tt">កិច្ចការ</div>'}${meta?`<div class="mt">${meta}</div>`:''}</div></div>${L.length?`<div class="ph">${fig(L[0],0,n)}</div>`:''}</div>${L.length>1?`<div class="ph">${L.slice(1).map((u,i)=>fig(u,i+1,n)).join('')}</div>`:''}</section>`;
+  };
+  // grouped like the app: overdue / today / by date / no date, then finished
+  const todo=it.filter(([h])=>!h.done),fin=it.filter(([h])=>h.done),gr=[];
+  todo.forEach(x=>{const dd=x[0].due||'',g=gr.find(y=>y.k==dd);g?g.l.push(x):gr.push({k:dd,l:[x],d:dl(x[0])})});
+  const head=(txt,col,n)=>`<h2 class="gh" style="color:${col}"><i style="background:${col}"></i>${txt}<small>${n} កិច្ចការ</small></h2>`;
+  const body=gr.map(g=>head(g.k?esc(g.d[0])+' · '+esc(g.k):'មិនកំណត់ថ្ងៃប្រគល់',g.d?g.d[1]:'#64748b',g.l.length)+g.l.map(cardOf).join('')).join('')+(fin.length?head('✓ បានបញ្ចប់','#059669',fin.length)+fin.map(cardOf).join(''):'');
+  const np=it.reduce((n,[h])=>n+(h.pics||[]).length,0);
+  const css=`<style>@page{size:A4;margin:12mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+html,body{margin:0;padding:0;max-width:none;width:auto}body{background:#fff;color:#0f172a;line-height:1.6;font-size:14px}
+@media screen{body{max-width:820px;margin:0 auto;padding:14px}}
+.bn{background:linear-gradient(135deg,#1e3a8a,#2563eb 60%,#0ea5e9);color:#fff;border-radius:14px;padding:16px 18px;margin:0 0 6px;break-inside:avoid}
+.bn h1{margin:0;font-size:24px;line-height:1.4;color:#fff}.bn p{margin:2px 0 0;font-size:13px;opacity:.92}
+.st{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.st span{background:rgba(255,255,255,.2);border-radius:99px;padding:1px 11px;font-size:12px}
+.gh{display:flex;align-items:center;gap:8px;margin:18px 0 8px;font-size:15px;font-weight:700;break-after:avoid}.gh i{width:11px;height:11px;border-radius:50%;flex:none}.gh small{margin-left:auto;font-weight:400;font-size:12px;color:#64748b}
+.cd{border:1px solid #e2e8f0;border-left:6px solid var(--c);border-radius:10px;padding:11px 14px;margin:0 0 10px;background:#fff;width:100%;overflow:hidden}.k1{break-inside:avoid}
+.ch{display:flex;gap:12px;align-items:flex-start}.bx{flex:none;width:20px;height:20px;border:2px solid #64748b;border-radius:5px;margin-top:3px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;color:#fff;line-height:1}.bx.on{background:#059669;border-color:#059669}
+.cb{min-width:0;flex:1}.tp{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.sj{font-weight:700;font-size:13px;padding:1px 10px;border-radius:99px}.ty{font-size:12px;padding:1px 9px;border-radius:99px}
+.tt{font-size:17px;font-weight:600;margin:3px 0 0;line-height:1.55;overflow-wrap:anywhere}.fin .tt{color:#64748b;text-decoration:line-through}
+.mt{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:12.5px;color:#475569;margin-top:3px}.dd{border:1px solid;border-radius:99px;padding:0 9px;font-size:12px;font-weight:600}
+.ph{margin:10px 0 0 32px}figure{margin:0 0 10px;text-align:center;break-inside:avoid}figure img{display:block;margin:0 auto;max-width:100%;max-height:13cm;width:auto;height:auto;border:1px solid #cbd5e1;border-radius:8px}figcaption{font-size:11px;color:#94a3b8;margin-top:3px}
+.ft{margin-top:18px;padding-top:8px;border-top:1px solid #e2e8f0;text-align:center;font-size:11.5px;color:#94a3b8;break-inside:avoid}</style>`;
+  const bn=`<div class="bn"><h1>កិច្ចការផ្ទះ</h1><p>${CLS()?'ថ្នាក់ '+esc(CLS())+' · ':''}ថ្ងៃទី ${esc(T0)}</p><div class="st"><span>${it.length} កិច្ចការ</span>${todo.length?`<span>⬜ មិនទាន់ធ្វើ ${todo.length}</span>`:''}${fin.length?`<span>✅ ធ្វើរួច ${fin.length}</span>`:''}${np&&want?`<span>📷 ${np} រូប</span>`:''}</div></div>`;
+  printDoc(hTop(),css+bn+body+`<div class="ft">📚 NGS-HUB · ${esc(location.origin+location.pathname)}</div>`,w,true);
   if(miss)toastL('⚠ រូប '+miss+' សន្លឹកមិនទាន់មាននៅលើឧបករណ៍នេះ ដូច្នេះមិនដាក់ក្នុង PDF');
 }
 function hshAct(a){
@@ -1435,10 +1458,10 @@ const sys=k=>{const s=subj(k),mem='';return `You are the dedicated ${s[2]} (${s[
 
 const LQ=k=>k=='eng'?'Write the questions, options and explanations in English.':'Write ALL questions, options and explanations in clear Khmer.';
 const srcSel=(k,all)=>`<select id="src" class="inp">${all?'<option value="all">📚 ឯកសារទាំងអស់ (AI ស្វែងរកក្នុងឯកសារទាំងអស់)</option>':''}<option value="">🧠 ចំណេះដឹងទូទៅ (មិនប្រើឯកសារ)</option>${ftsOf(view).map(([t])=>{const fs=sd(k).files.filter(f=>rd(f)&&f.tag==t);return fs.length?`<optgroup label="${t}">${fs.map(f=>`<option value="${f.id}">${esc(f.name)}</option>`).join('')}</optgroup>`:''}).join('')}</select>`;
-function printDoc(title,html,w0){
+function printDoc(title,html,w0,bare){
   const w=w0||window.open('','_blank');if(!w)return toast('សូមអនុញ្ញាតឱ្យបើកទំព័រថ្មី (pop-up)');
   if(w0){try{w.document.open()}catch(e){}}
-  w.document.write('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(title)+'</title><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css"><style>body{font-family:"Noto Sans Khmer",system-ui,sans-serif;max-width:760px;margin:18px auto;padding:0 14px;color:#111;line-height:1.75}h1{font-size:20px}h3{margin:18px 0 4px;color:#1d4ed8;font-size:17px;border-bottom:1px solid #dbeafe;padding-bottom:2px}.md p{margin:6px 0}.md h1,.md h2,.md h3,.md h4{margin:14px 0 4px;color:#111;font-size:15px;border:0}.md table{border-collapse:collapse;width:100%;margin:8px 0;font-size:13px}.md th,.md td{border:1px solid #9ca3af;padding:4px 8px;vertical-align:top}.md th{background:#eff6ff}.md blockquote{margin:8px 0;padding:2px 12px;border-left:3px solid #93c5fd;background:#f0f7ff}.md ul,.md ol{padding-left:22px;margin:6px 0}.md code{background:#f3f4f6;padding:0 4px;border-radius:4px}.md hr{border:0;border-top:1px solid #e5e7eb;margin:10px 0}@media print{h3{break-after:avoid}.md table,.md blockquote{break-inside:avoid}}</style></head><body><h1>'+esc(title)+' · NGS-HUB</h1>'+html+'<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"><\/script><script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"><\/script><script>addEventListener("load",function(){try{renderMathInElement(document.body,'+JSON.stringify(KOPT)+')}catch(e){}var go=function(){setTimeout(function(){print()},500)};try{document.fonts.ready.then(go,go)}catch(e){go()}})<\/script></body></html>');
+  w.document.write('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(title)+'</title><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css"><style>body{font-family:"Noto Sans Khmer",system-ui,sans-serif;max-width:760px;margin:18px auto;padding:0 14px;color:#111;line-height:1.75}h1{font-size:20px}h3{margin:18px 0 4px;color:#1d4ed8;font-size:17px;border-bottom:1px solid #dbeafe;padding-bottom:2px}.md p{margin:6px 0}.md h1,.md h2,.md h3,.md h4{margin:14px 0 4px;color:#111;font-size:15px;border:0}.md table{border-collapse:collapse;width:100%;margin:8px 0;font-size:13px}.md th,.md td{border:1px solid #9ca3af;padding:4px 8px;vertical-align:top}.md th{background:#eff6ff}.md blockquote{margin:8px 0;padding:2px 12px;border-left:3px solid #93c5fd;background:#f0f7ff}.md ul,.md ol{padding-left:22px;margin:6px 0}.md code{background:#f3f4f6;padding:0 4px;border-radius:4px}.md hr{border:0;border-top:1px solid #e5e7eb;margin:10px 0}@media print{h3{break-after:avoid}.md table,.md blockquote{break-inside:avoid}}</style></head><body>'+(bare?'':'<h1>'+esc(title)+' · NGS-HUB</h1>')+html+'<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"><\/script><script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"><\/script><script>addEventListener("load",function(){try{renderMathInElement(document.body,'+JSON.stringify(KOPT)+')}catch(e){}var go=function(){setTimeout(function(){print()},500)};try{document.fonts.ready.then(go,go)}catch(e){go()}})<\/script></body></html>');
   w.document.close();
 }
 A.prf=()=>printDoc(subj(view)[1]+' · រូបមន្ត',fL(view).filter(x=>(x.src||'')==fsel(view)).map(({t,b})=>{t=String(t||'').replace(/^💬\s*/,'');const nz=x=>String(x).replace(/[#*_`$\\>|\s]/g,''),ls=String(b||'').split('\n'),f=ls.findIndex(x=>x.trim());if(f>=0&&t&&nz(ls[f])==nz(t))ls.splice(f,1);return '<h3>'+esc(t)+'</h3>'+md(ls.join('\n'))}).join(''));
