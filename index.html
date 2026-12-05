@@ -317,6 +317,7 @@ const normCls=s=>String(s||'').normalize('NFKC').replace(/[‐-―−]/g,'-').re
 const CLS=()=>normCls(ME.profile&&ME.profile.cls);
 const LEGACY_CLS='12NGS-B'; // notices posted before classes existed belong to the original class
 const sd=k=>D[k]||(D[k]={notes:'',hw:[],files:[],scores:[],lang:'km'});
+const hwArch=d=>{const l=d.hw||[];if(!l.some(h=>h.done))return false;d.hwOld=[...(d.hwOld||[]),...l.filter(h=>h.done).map(h=>{const r={...h};delete r.done;return r})];d.hw=l.filter(h=>!h.done);return true}; // the 'finished' state was removed: tasks finished earlier are kept here, out of sight
 const save=k=>setDoc(doc(db,'users',U.uid,'subjects',k),sd(k)).catch(e=>toast('រក្សាទុកមិនបាន៖ '+e.code));
 // Some models copy the template of the prompt and answer "<front: …>" / "<back: …>": strip those brackets and labels. Thai/Lao letters mean the model drifted into the wrong language.
 const unang=x=>{let t=String(x??'').trim(),had=false;t=t.replace(/^<\s*(?:front|back|question|option|answer|why|explanation|term)\s*[:：]\s*/i,()=>(had=true,''));t=t.replace(/^<([^<>]*)>$/,'$1');if(had)t=t.replace(/>\s*$/,'');return t.trim()};
@@ -351,7 +352,7 @@ async function streak(){
 onAuthStateChanged(auth,async u=>{
   U=u;$('#auth').classList.toggle('hide',!!u);$('#app').classList.toggle('hide',!u);
   if(!u){PMLOAD=false;D={};chat={};if(TM){clearInterval(TM.iv);TM=null}if(X){clearInterval(X.iv);X=null;$('#xo')?.remove()}return}
-  try{(await getDocs(collection(db,'users',u.uid,'subjects'))).forEach(d=>{D[d.id]={...sd(d.id),...d.data()};D[d.id].files=(D[d.id].files||[]).map(f=>f.tag=='សៀវភៅគោល'?{...f,tag:'មេរៀន'}:f);if(D[d.id].cards?.length){let ch=0;D[d.id].cards=D[d.id].cards.map(c=>{const f=unang(c.f),b=unang(c.b);if(f===c.f&&b===c.b)return c;ch++;return{...c,f,b}});if(ch)setTimeout(()=>save(d.id),2500)}}); // the removed 'textbook' tag: such files go back to Lessons so they never disappear
+  try{(await getDocs(collection(db,'users',u.uid,'subjects'))).forEach(d=>{D[d.id]={...sd(d.id),...d.data()};D[d.id].files=(D[d.id].files||[]).map(f=>f.tag=='សៀវភៅគោល'?{...f,tag:'មេរៀន'}:f);if(hwArch(D[d.id]))setTimeout(()=>save(d.id),3000);if(D[d.id].cards?.length){let ch=0;D[d.id].cards=D[d.id].cards.map(c=>{const f=unang(c.f),b=unang(c.b);if(f===c.f&&b===c.b)return c;ch++;return{...c,f,b}});if(ch)setTimeout(()=>save(d.id),2500)}}); // the removed 'textbook' tag: such files go back to Lessons so they never disappear
   streakN=await streak()}catch(e){toast('មិនអាចផ្ទុកទិន្នន័យ៖ '+(e.code||''))}
   try{const c=await getDoc(doc(db,'config','ai'));if(c.exists())KEYS={...c.data()}}catch(e){}
   applyClass();pbtn();syncPub();pmInit();
@@ -399,7 +400,7 @@ function doSearch(q){
     (d.terms||[]).forEach(t=>add('🔑 ពាក្យគន្លឹះ','terms',t.w,t.m));
     d.files.forEach(f=>add('📄 ឯកសារ','files',f.name,''));
     Object.values(d.know||{}).forEach(x=>add('🧠 សង្ខេបរបស់ AI','ai',x.n,x.s));
-    (d.hw||[]).forEach(h=>add('✅ កិច្ចការ','hw',h.t,''));
+    (d.hw||[]).forEach(h=>add('📝 កិច្ចការ','hw',h.t,''));
   });
   o.innerHTML=hits.length?hits.slice(0,60).map(h=>{const s=subj(h.k);return `<button data-a="sgo" data-v="${h.k}|${h.tb}" class="w-full text-left glass-soft p-3 mb-2 rounded-xl"><p class="text-[11px] text-slate-400"><i class="fa-solid ${s[3]} mr-1" style="color:${s[4]}"></i>${s[1]} · ${h.type}</p><p class="text-sm font-semibold mt-0.5">${esc(h.title.slice(0,120))}</p>${h.body?`<p class="text-xs text-slate-300 mt-0.5">${esc(h.body.slice(0,140))}</p>`:''}</button>`}).join(''):'<p class="text-sm text-slate-400">រកមិនឃើញទេ</p>';
 }
@@ -527,7 +528,7 @@ $('#main').onclick=e=>{
 // ---------- DASHBOARD ----------
 function dash(){
   $('#ttl').textContent='ទំព័រដើម';
-  const due=[];S.forEach(s=>sd(s[0]).hw.filter(h=>!h.done).forEach(h=>due.push({...h,s})));
+  const due=[];S.forEach(s=>sd(s[0]).hw.forEach(h=>due.push({...h,s})));
   due.sort((a,b)=>(a.due||'9').localeCompare(b.due||'9'));
   const avg=k=>{const x=sd(k).scores;return x.length?Math.round(x.reduce((a,b)=>a+b.s/b.n,0)/x.length*100):null};
   const allAvgs=S.map(s=>avg(s[0])).filter(x=>x!=null);
@@ -566,7 +567,7 @@ function dash(){
     <div>
       <h3 class="font-bold text-sm mb-2.5 px-1">មុខវិជ្ជាទាំង ១០</h3>
       <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">${S.map(s=>{
-        const p=sd(s[0]).hw.filter(h=>!h.done).length,a=avg(s[0]),cd=dueC(s[0]).length;
+        const p=sd(s[0]).hw.length,a=avg(s[0]),cd=dueC(s[0]).length;
         return `<button data-a="gos" data-v="${s[0]}" class="glass p-3.5 text-left hover:-translate-y-0.5 transition group">
           <div class="w-9 h-9 rounded-xl flex items-center justify-center mb-2" style="background:${s[4]}24;color:${s[4]}"><i class="fa-solid ${s[3]}"></i></div>
           <p class="font-bold text-sm group-hover:text-blue-300 transition">${s[1]}</p>
@@ -1042,14 +1043,20 @@ A.aiForm=async(_,b,auto)=>{
 // ---------- HOMEWORK ----------
 const rh=()=>view=='allhw'?allhw():pane();
 const dl=h=>{if(!h.due)return null;const n=Math.round((new Date(h.due+'T00:00')-new Date(today()+'T00:00'))/864e5);return n<0?['ហួសកំណត់','#ef4444']:n==0?['ផុតកំណត់ថ្ងៃនេះ','#f59e0b']:['នៅសល់ '+n+' ថ្ងៃ',n<=2?'#f59e0b':'#3b82f6']};
-const hwRow=(h,k)=>{const s=subj(k),v=k+'|'+h.id,b=!h.done&&dl(h);if(HSH)return hwSelRow(h,k,s,v,b);return `<div class="flex items-center gap-2.5 p-3 rounded-xl glass-soft mb-2"><input type="checkbox" data-a="tg" data-v="${v}" ${h.done?'checked':''} class="w-5 h-5 accent-emerald-500 flex-shrink-0 cursor-pointer"><div class="min-w-0 flex-1"><p class="text-sm ${h.done?'line-through text-slate-500':'font-medium'}">${tb(h)}${esc(htitle(h))}</p><p class="text-xs text-slate-400"><i class="fa-solid ${s[3]}" style="color:${s[4]}"></i> ${s[1]}${h.due?' · ប្រគល់ '+h.due:''}</p></div>${b?`<span class="text-[11px] px-2.5 py-0.5 rounded-full font-medium whitespace-nowrap" style="background:${b[1]}28;color:${b[1]}">${b[0]}</span>`:''}${(h.pics||[]).length?`<button data-a="hwv" data-v="${v}|0" class="text-sky-300 px-1.5 whitespace-nowrap" title="មើលរូបភាព" aria-label="មើលរូបភាព"><i class="fa-solid fa-eye"></i><span class="text-[11px] ml-1">${h.pics.length}</span></button>`:''}<button data-a="hwadd" data-v="${v}" class="text-emerald-300 px-1.5" title="បន្ថែមរូបភាព"><i class="fa-solid fa-camera"></i></button><button data-a="hask" data-v="${v}" class="text-blue-300 px-1.5" title="សួរ AI"><i class="fa-solid fa-wand-magic-sparkles"></i></button><button data-a="dh" data-v="${v}" class="text-red-400 px-1.5" title="លុប"><i class="fa-solid fa-xmark"></i></button></div>`};
+const WD=['អាទិត្យ','ច័ន្ទ','អង្គារ','ពុធ','ព្រហស្បតិ៍','សុក្រ','សៅរ៍'],MO=['មករា','កុម្ភៈ','មីនា','មេសា','ឧសភា','មិថុនា','កក្កដា','សីហា','កញ្ញា','តុលា','វិច្ឆិកា','ធ្នូ'];
+const kd=s=>{const m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(s||'');if(!m)return s||'';const d=new Date(+m[1],+m[2]-1,+m[3]);return 'ថ្ងៃ'+WD[d.getDay()]+' ទី '+(+m[3])+' ខែ'+MO[+m[2]-1]+(+m[1]!=+today().slice(0,4)?' '+m[1]:'')}; // 2026-12-09 → ថ្ងៃពុធ ទី 9 ខែធ្នូ
+const hwRow=(h,k)=>{
+  const s=subj(k),v=k+'|'+h.id,b=dl(h),n=(h.pics||[]).length;if(HSH)return hwSelRow(h,k,s,v,b);
+  return `<div class="flex items-center gap-0.5 p-3 rounded-xl glass-soft mb-2"><div data-a="hwe" data-v="${v}" class="min-w-0 flex-1 cursor-pointer pr-1"><p class="text-sm font-medium">${tb(h)}${esc(htitle(h))}</p><p class="text-xs text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1"><span><i class="fa-solid ${s[3]}" style="color:${s[4]}"></i> ${s[1]}${h.due?' · ប្រគល់ '+kd(h.due):''}</span>${b?`<span class="text-[11px] px-2 py-0.5 rounded-full font-medium whitespace-nowrap" style="background:${b[1]}28;color:${b[1]}">${b[0]}</span>`:''}</p></div>${n?`<button data-a="hwv" data-v="${v}|0" class="text-sky-300 px-2 py-1 whitespace-nowrap" title="មើលរូបភាព" aria-label="មើលរូបភាព"><i class="fa-solid fa-eye"></i><span class="text-[11px] ml-1">${n}</span></button>`:''}<button data-a="hwe" data-v="${v}" class="text-amber-300 px-2 py-1" title="កែកិច្ចការ" aria-label="កែកិច្ចការ"><i class="fa-solid fa-pen"></i></button><button data-a="hask" data-v="${v}" class="text-blue-300 px-2 py-1" title="សួរ AI" aria-label="សួរ AI"><i class="fa-solid fa-wand-magic-sparkles"></i></button><button data-a="dh" data-v="${v}" class="text-red-400 px-2 py-1" title="លុប" aria-label="លុប"><i class="fa-solid fa-xmark"></i></button></div>`;
+};
 function hwGroups(items){
-  const so=(a,b)=>(a[0].due||'9').localeCompare(b[0].due||'9')||nextCls(a[1])-nextCls(b[1]),u=items.filter(x=>!x[0].done).sort(so),d=items.filter(x=>x[0].done).sort(so);
-  return u.map(([h,k])=>hwRow(h,k)).join('')+(d.length?`<h4 class="text-xs font-bold mt-3.5 mb-1.5 text-emerald-400">បានបញ្ចប់ (${d.length})</h4>`+d.map(([h,k])=>hwRow(h,k)).join(''):'')||'<p class="text-sm text-slate-400 py-3 text-center">មិនទាន់មានកិច្ចការទេ 🎉</p>';
+  const so=(a,b)=>(a[0].due||'9').localeCompare(b[0].due||'9')||nextCls(a[1])-nextCls(b[1]);
+  return items.slice().sort(so).map(([h,k])=>hwRow(h,k)).join('')||'<p class="text-sm text-slate-400 py-3 text-center">មិនទាន់មានកិច្ចការទេ 🎉</p>';
 }
 const HC=[['សន្លឹកកិច្ចការ','#a78bfa'],['កិច្ចការផ្ទះ','#38bdf8'],['ប្រឡង','#f87171'],['Quiz','#fbbf24'],['ឆែកសៀវភៅ','#34d399']];const HSEL=new Set([1]);
 const htitle=h=>{const t=(h.t||'').trim();return /^(សន្លឹកកិច្ចការ|កិច្ចការផ្ទះ|ប្រឡង|Quiz|ឆែកសៀវភៅ)(\s*\+\s*(សន្លឹកកិច្ចការ|កិច្ចការផ្ទះ|ប្រឡង|Quiz|ឆែកសៀវភៅ))*$/.test(t)?'':t};
-const hty=h=>{let a=Array.isArray(h.ty)?h.ty:h.ty!=null?[h.ty]:[];if(!a.length&&h.ty==null){const i=HC.findIndex(c=>(h.t||'').includes(c[0]));if(i>=0)a=[i]}return a.map(i=>HC[i]).filter(Boolean)};
+const htyi=h=>{let a=Array.isArray(h.ty)?h.ty:h.ty!=null?[h.ty]:[];if(!a.length&&h.ty==null){const i=HC.findIndex(c=>(h.t||'').includes(c[0]));if(i>=0)a=[i]}return a.filter(i=>HC[i])};
+const hty=h=>htyi(h).map(i=>HC[i]);
 const tb=h=>hty(h).map(c=>`<span class="text-[10px] px-1.5 py-0.5 rounded-full mr-1.5 align-middle whitespace-nowrap inline-block mb-0.5" style="color:${c[1]};background:${c[1]}22">${c[0]}</span>`).join('');
 const pills=()=>HC.map((c,i)=>`<button data-a="hty" data-v="${i}" class="hpill" style="color:${c[1]};border-color:${HSEL.has(i)?c[1]:c[1]+'44'};background:${HSEL.has(i)?c[1]+'33':'transparent'}">${HSEL.has(i)?'✓ ':''}${c[0]}</button>`).join('');
 // ---------- SHARE HOMEWORK: pick some / all tasks → send them as text, or save a PDF (with the photos) for a friend who cannot open the app ----------
@@ -1057,7 +1064,7 @@ let HSH=null; // {sel:Set('k|id'), pics:bool, v:view} while the share/select mod
 document.head.insertAdjacentHTML('beforeend','<style>#hshb{position:fixed;left:12px;right:12px;z-index:40;bottom:calc(72px + env(safe-area-inset-bottom))}@media(min-width:768px){#hshb{left:auto;right:24px;width:430px;bottom:20px}}.hsel-on{box-shadow:inset 0 0 0 1.5px #60a5fa;background:rgba(59,130,246,.13)}</style>');
 const hKey=(h,k)=>k+'|'+h.id;
 const hAll=()=>view=='allhw'?S.flatMap(s=>sd(s[0]).hw.map(h=>[h,s[0]])):subj(view)?sd(view).hw.map(h=>[h,view]):[];
-const hOrder=(a,b)=>((+!!a[0].done)-(+!!b[0].done))||(a[0].due||'9').localeCompare(b[0].due||'9')||nextCls(a[1])-nextCls(b[1]);
+const hOrder=(a,b)=>(a[0].due||'9').localeCompare(b[0].due||'9')||nextCls(a[1])-nextCls(b[1]);
 const hSel=()=>HSH?hAll().filter(([h,k])=>HSH.sel.has(hKey(h,k))).sort(hOrder):[];
 const hTitle=h=>htitle(h)||hty(h).map(c=>c[0]).join(' + ')||'កិច្ចការ';
 const hshOff=()=>{HSH=null;$('#hshb')?.remove()};
@@ -1065,7 +1072,7 @@ const hshChk=()=>{if(HSH&&!((view=='allhw'||(subj(view)&&tab=='hw'))&&HSH.v==vie
 const hshBtn=()=>hAll().length?`<button data-a="hsh" class="chip whitespace-nowrap${HSH?' !border-blue-400 !bg-blue-500/25 font-bold':''}">${HSH?'✕ បិទការជ្រើស':'📤 ចែករំលែក / PDF'}</button>`:'';
 function hwSelRow(h,k,s,v,b){
   const on=HSH.sel.has(v);
-  return `<label class="flex items-center gap-2.5 p-3 rounded-xl glass-soft mb-2 cursor-pointer${on?' hsel-on':''}"><input type="checkbox" data-a="hsel" data-v="${v}" ${on?'checked':''} class="w-5 h-5 accent-blue-500 flex-shrink-0 cursor-pointer"><div class="min-w-0 flex-1"><p class="text-sm ${h.done?'line-through text-slate-500':'font-medium'}">${tb(h)}${esc(htitle(h))}</p><p class="text-xs text-slate-400"><i class="fa-solid ${s[3]}" style="color:${s[4]}"></i> ${s[1]}${h.due?' · ប្រគល់ '+h.due:''}${(h.pics||[]).length?' · 📷 '+h.pics.length:''}</p></div>${b?`<span class="text-[11px] px-2.5 py-0.5 rounded-full font-medium whitespace-nowrap" style="background:${b[1]}28;color:${b[1]}">${b[0]}</span>`:''}</label>`;
+  return `<label class="flex items-center gap-2.5 p-3 rounded-xl glass-soft mb-2 cursor-pointer${on?' hsel-on':''}"><input type="checkbox" data-a="hsel" data-v="${v}" ${on?'checked':''} class="w-5 h-5 accent-blue-500 flex-shrink-0 cursor-pointer"><div class="min-w-0 flex-1"><p class="text-sm font-medium">${tb(h)}${esc(htitle(h))}</p><p class="text-xs text-slate-400"><i class="fa-solid ${s[3]}" style="color:${s[4]}"></i> ${s[1]}${h.due?' · ប្រគល់ '+kd(h.due):''}${(h.pics||[]).length?' · 📷 '+h.pics.length:''}</p></div>${b?`<span class="text-[11px] px-2.5 py-0.5 rounded-full font-medium whitespace-nowrap" style="background:${b[1]}28;color:${b[1]}">${b[0]}</span>`:''}</label>`;
 }
 function hshBar(){
   let b=$('#hshb');if(!HSH){b?.remove();return}
@@ -1074,7 +1081,7 @@ function hshBar(){
     b=document.createElement('div');b.id='hshb';document.body.appendChild(b);
     b.onclick=e=>{const x=e.target.closest('[data-h]');if(x)hshAct(x.dataset.h)};
   }
-  b.innerHTML=`<div class="glass rounded-2xl shadow-xl p-3 space-y-2"><div class="flex items-center justify-between gap-2 flex-wrap"><p class="text-sm font-bold">📤 ជ្រើសបាន <span id="hshn">${n}</span>/${all.length}</p><div class="flex gap-1.5 flex-wrap"><button data-h="all" class="chip">ទាំងអស់</button><button data-h="todo" class="chip">មិនទាន់ធ្វើ</button><button data-h="none" class="chip">សម្អាត</button></div></div>${pc?`<button data-h="pics" class="chip${HSH.pics?' !border-emerald-400 !bg-emerald-500/20':''}">${HSH.pics?'✓ ':''}🖼 ដាក់រូបថតក្នុង PDF</button>`:''}<div class="flex gap-2"><button data-h="share" class="btn flex-1">📤 ចែករំលែក</button><button data-h="pdf" class="btn btn-sec flex-1">📄 រក្សាទុក PDF</button></div></div>`;
+  b.innerHTML=`<div class="glass rounded-2xl shadow-xl p-3 space-y-2"><div class="flex items-center justify-between gap-2 flex-wrap"><p class="text-sm font-bold">📤 ជ្រើសបាន <span id="hshn">${n}</span>/${all.length}</p><div class="flex gap-1.5 flex-wrap"><button data-h="all" class="chip">ទាំងអស់</button><button data-h="none" class="chip">សម្អាត</button></div></div>${pc?`<button data-h="pics" class="chip${HSH.pics?' !border-emerald-400 !bg-emerald-500/20':''}">${HSH.pics?'✓ ':''}🖼 ដាក់រូបថតក្នុង PDF</button>`:''}<div class="flex gap-2"><button data-h="share" class="btn flex-1">📤 ចែករំលែក</button><button data-h="pdf" class="btn btn-sec flex-1">📄 រក្សាទុក PDF</button></div></div>`;
 }
 function hshPaint(){
   document.querySelectorAll('input[data-a="hsel"]').forEach(i=>{const on=!!HSH&&HSH.sel.has(i.dataset.v);i.checked=on;i.closest('label')?.classList.toggle('hsel-on',on)});
@@ -1083,10 +1090,9 @@ function hshPaint(){
 A.hsh=()=>{if(HSH){hshOff();return rh()}HSH={sel:new Set(),pics:true,v:view};rh()};
 A.hsel=v=>{if(!HSH)return;HSH.sel.has(v)?HSH.sel.delete(v):HSH.sel.add(v);hshPaint()};
 function hText(it){
-  const dd=h=>{const d=dl(h);return d?' · '+d[0]:''};
   return 'ថ្ងៃទី '+today()+' · '+it.length+' កិច្ចការ'+(CLS()?' · ថ្នាក់ '+CLS():'')+'\n\n'+it.map(([h,k],i)=>{
-    const ty=hty(h).map(c=>c[0]).join(' + '),m=[h.due?'ប្រគល់ '+h.due+(h.done?'':dd(h)):'',(h.pics||[]).length?'📷 '+h.pics.length+' រូប':''].filter(Boolean).join(' · ');
-    return (h.done?'✅ ':'⬜ ')+(i+1)+'. '+subj(k)[1]+(ty?' · '+ty:'')+(htitle(h)?' — '+htitle(h):'')+(m?'\n     '+m:'');
+    const ty=hty(h).map(c=>c[0]).join(' + '),d=dl(h),m=[h.due?'ប្រគល់ '+kd(h.due)+(d?' · '+d[0]:''):'',(h.pics||[]).length?'📷 '+h.pics.length+' រូប':''].filter(Boolean).join(' · ');
+    return (i+1)+'. '+subj(k)[1]+(ty?' · '+ty:'')+(htitle(h)?' — '+htitle(h):'')+(m?'\n     '+m:'');
   }).join('\n');
 }
 const hTop=()=>'កិច្ចការផ្ទះ'+(CLS()?' · '+CLS():'');
@@ -1104,18 +1110,17 @@ async function hPdf(it){
   }
   endProg();
   const T0=today(),dk=c=>`color:#1e293b;color:color-mix(in srgb,${c} 45%,#000)`,bg=c=>`background:${c}1f;border-color:${c}`;
-  const WD=['អាទិត្យ','ច័ន្ទ','អង្គារ','ពុធ','ព្រហស្បតិ៍','សុក្រ','សៅរ៍'],MO=['មករា','កុម្ភៈ','មីនា','មេសា','ឧសភា','មិថុនា','កក្កដា','សីហា','កញ្ញា','តុលា','វិច្ឆិកា','ធ្នូ'];
-  const kd=s=>{const m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(s||'');if(!m)return s||'';const d=new Date(+m[1],+m[2]-1,+m[3]);return 'ថ្ងៃ'+WD[d.getDay()]+' ទី '+(+m[3])+' ខែ'+MO[+m[2]-1]+(+m[1]!=+T0.slice(0,4)?' '+m[1]:'')};
   const fig=(u,i,n)=>`<figure><img src="${u}" alt=""><figcaption>រូបទី ${i+1}/${n}</figcaption></figure>`;
+  let n0=0;
   const cardOf=([h,k])=>{
     const s=subj(k),L=imgs[hKey(h,k)]||[],ty=hty(h),ti=htitle(h),n=(h.pics||[]).length;
-    return `<section class="cd${h.done?' fin':''}" style="--c:${s[4]}"><div class="k1"><div class="ch"><span class="bx${h.done?' on':''}">${h.done?'✓':''}</span><div class="cb"><div class="tp"><b class="sj" style="${dk(s[4])}">${esc(s[1])}</b>${ty.map(c=>`<span class="ty" style="${bg(c[1])};${dk(c[1])}">${esc(c[0])}</span>`).join('')}${n?`<span class="pc">📷 ${n}</span>`:''}</div>${ti?`<div class="tt">${esc(ti)}</div>`:ty.length?'':'<div class="tt">កិច្ចការ</div>'}</div></div>${L.length?`<div class="ph">${fig(L[0],0,n)}</div>`:''}</div>${L.length>1?`<div class="ph">${L.slice(1).map((u,i)=>fig(u,i+1,n)).join('')}</div>`:''}</section>`;
+    return `<section class="cd" style="--c:${s[4]}"><div class="k1"><div class="ch"><span class="bx">${++n0}</span><div class="cb"><div class="tp"><b class="sj" style="${dk(s[4])}">${esc(s[1])}</b>${ty.map(c=>`<span class="ty" style="${bg(c[1])};${dk(c[1])}">${esc(c[0])}</span>`).join('')}${n?`<span class="pc">📷 ${n}</span>`:''}</div>${ti?`<div class="tt">${esc(ti)}</div>`:ty.length?'':'<div class="tt">កិច្ចការ</div>'}</div></div>${L.length?`<div class="ph">${fig(L[0],0,n)}</div>`:''}</div>${L.length>1?`<div class="ph">${L.slice(1).map((u,i)=>fig(u,i+1,n)).join('')}</div>`:''}</section>`;
   };
-  // grouped like the app: overdue / today / by date / no date, then finished
-  const todo=it.filter(([h])=>!h.done),fin=it.filter(([h])=>h.done),gr=[];
-  todo.forEach(x=>{const dd=x[0].due||'',g=gr.find(y=>y.k==dd);g?g.l.push(x):gr.push({k:dd,l:[x],d:dl(x[0])})});
+  // grouped like the app: overdue / today / by date / no date
+  const gr=[];
+  it.forEach(x=>{const dd=x[0].due||'',g=gr.find(y=>y.k==dd);g?g.l.push(x):gr.push({k:dd,l:[x],d:dl(x[0])})});
   const head=(txt,col,n,tag)=>`<h2 class="gh"><i style="background:${col}"></i><span>${txt}</span>${tag?`<em style="color:${col};border-color:${col}">${tag}</em>`:''}<u></u><small>${n} កិច្ចការ</small></h2>`;
-  const body=gr.map(g=>head(g.k?esc(kd(g.k)):'មិនកំណត់ថ្ងៃប្រគល់',g.d?g.d[1]:'#64748b',g.l.length,g.d?esc(g.d[0]):'')+g.l.map(cardOf).join('')).join('')+(fin.length?head('បានបញ្ចប់','#059669',fin.length,'✓ រួចរាល់')+fin.map(cardOf).join(''):'');
+  const body=gr.map(g=>head(g.k?esc(kd(g.k)):'មិនកំណត់ថ្ងៃប្រគល់',g.d?g.d[1]:'#64748b',g.l.length,g.d?esc(g.d[0]):'')+g.l.map(cardOf).join('')).join('');
   const np=Object.values(imgs).reduce((n,L)=>n+L.length,0); // photos really embedded (missing ones are not counted)
   const css=`<style>@page{size:A4;margin:12mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 html,body{margin:0;padding:0;max-width:none;width:auto}body{font-family:"Kantumruy Pro","Noto Sans Khmer",system-ui,sans-serif;background:#fff;color:#0f172a;line-height:1.65;font-size:14px}
@@ -1125,23 +1130,22 @@ html,body{margin:0;padding:0;max-width:none;width:auto}body{font-family:"Kantumr
 .bn{background:linear-gradient(135deg,#1e3a8a,#2563eb 60%,#0ea5e9);color:#fff;border-radius:16px;padding:18px 20px;margin:0 0 4px;break-inside:avoid}
 .bn .br{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;letter-spacing:.04em;opacity:.9}
 .bn h1{margin:4px 0 0;font-size:28px;line-height:1.4;color:#fff;font-weight:800}.bn p{margin:0;font-size:14px;opacity:.95}
-.st{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}.st span{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.2);border-radius:99px;padding:1px 12px;font-size:13px;font-weight:600}.st i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.st{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}.st span{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.2);border-radius:99px;padding:1px 12px;font-size:13px;font-weight:600}
 .gh{display:flex;align-items:center;gap:9px;margin:20px 0 9px;font-size:16px;font-weight:800;color:#0f172a;break-after:avoid}.gh i{width:12px;height:12px;border-radius:50%;flex:none}.gh em{font-style:normal;font-size:12px;font-weight:700;border:1.5px solid;border-radius:99px;padding:0 10px;white-space:nowrap}.gh u{flex:1;height:1px;background:#e2e8f0;text-decoration:none;min-width:8px}.gh small{font-weight:500;font-size:12px;color:#64748b;white-space:nowrap}
 .cd{position:relative;border:1px solid #e2e8f0;border-radius:12px;padding:11px 14px 11px 20px;margin:0 0 9px;background:#fff;width:100%;overflow:hidden}.cd::before{content:"";position:absolute;left:0;top:0;bottom:0;width:7px;background:var(--c)}.k1{break-inside:avoid}
-.ch{display:flex;gap:12px;align-items:flex-start}.bx{flex:none;width:22px;height:22px;border:2px solid #475569;border-radius:6px;margin-top:2px;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:800;color:#fff;line-height:1}.bx.on{background:#059669;border-color:#059669}
+.ch{display:flex;gap:12px;align-items:flex-start}.bx{flex:none;width:26px;height:26px;border:2px solid var(--c);background:#fff;background:color-mix(in srgb,var(--c) 16%,#fff);border-radius:50%;margin-top:1px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;color:#0f172a;line-height:1}
 .cb{min-width:0;flex:1}.tp{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}.sj{font-weight:800;font-size:15px}.ty{font-size:12.5px;font-weight:600;padding:0 10px;border:1.5px solid;border-radius:99px}.pc{margin-left:auto;font-size:12.5px;font-weight:600;color:#475569}
-.tt{font-size:17px;font-weight:700;margin:2px 0 0;line-height:1.6;overflow-wrap:anywhere}.fin .tt,.fin .sj{color:#64748b;text-decoration:line-through}
-.ph{margin:10px 0 0 34px}figure{margin:0 0 10px;text-align:center;break-inside:avoid}figure img{display:block;margin:0 auto;max-width:100%;max-height:13cm;width:auto;height:auto;border:1px solid #cbd5e1;border-radius:8px}figcaption{font-size:11px;color:#94a3b8;margin-top:3px}
+.tt{font-size:17px;font-weight:700;margin:2px 0 0;line-height:1.6;overflow-wrap:anywhere}
+.ph{margin:10px 0 0 38px}figure{margin:0 0 10px;text-align:center;break-inside:avoid}figure img{display:block;margin:0 auto;max-width:100%;max-height:13cm;width:auto;height:auto;border:1px solid #cbd5e1;border-radius:8px}figcaption{font-size:11px;color:#94a3b8;margin-top:3px}
 .ft{margin-top:20px;padding-top:9px;border-top:1px solid #e2e8f0;text-align:center;font-size:12px;color:#94a3b8;break-inside:avoid}</style>`;
   const tbar=`<div class="tb"><span>ជ្រើស «រក្សាទុកជា PDF» ក្នុងផ្ទាំងបោះពុម្ព</span><div><button onclick="print()">📄 PDF</button> <button onclick="close()">✕ បិទ</button></div></div>`;
-  const bn=`<div class="bn"><div class="br"><span>📚 NGS-HUB</span><span>${esc(kd(T0))}</span></div><h1>កិច្ចការផ្ទះ</h1><p>${CLS()?'ថ្នាក់ '+esc(CLS()):'សន្លឹកកិច្ចការ'}</p><div class="st"><span>${it.length} កិច្ចការ</span>${todo.length?`<span><i style="background:#fbbf24"></i>មិនទាន់ធ្វើ ${todo.length}</span>`:''}${fin.length?`<span><i style="background:#34d399"></i>ធ្វើរួច ${fin.length}</span>`:''}${np&&want?`<span>📷 ${np} រូប</span>`:''}</div></div>`;
+  const bn=`<div class="bn"><div class="br"><span>📚 NGS-HUB</span><span>${esc(kd(T0))}</span></div><h1>កិច្ចការផ្ទះ</h1><p>${CLS()?'ថ្នាក់ '+esc(CLS()):'សន្លឹកកិច្ចការ'}</p><div class="st"><span>${it.length} កិច្ចការ</span>${np&&want?`<span>📷 ${np} រូប</span>`:''}</div></div>`;
   printDoc(hTop(),css+tbar+bn+body+`<div class="ft">📚 NGS-HUB · ${esc(location.origin+location.pathname)}</div>`,w,true);
   if(miss)toastL('⚠ រូប '+miss+' សន្លឹកមិនទាន់មាននៅលើឧបករណ៍នេះ ដូច្នេះមិនដាក់ក្នុង PDF');
 }
 function hshAct(a){
   if(!HSH)return;
   if(a=='all'){hAll().forEach(([h,k])=>HSH.sel.add(hKey(h,k)));hshPaint();return}
-  if(a=='todo'){HSH.sel.clear();hAll().forEach(([h,k])=>{if(!h.done)HSH.sel.add(hKey(h,k))});hshPaint();return}
   if(a=='none'){HSH.sel.clear();hshPaint();return}
   if(a=='pics'){HSH.pics=!HSH.pics;hshBar();return}
   const it=hSel();if(!it.length)return toast('សូមជ្រើសកិច្ចការយ៉ាងហោចណាស់មួយសិន');
@@ -1164,7 +1168,6 @@ function pickPics(cb){let i=$('#hpf');if(!i){i=document.createElement('input');i
 async function takePics(fs,room){const out=[];let bad=0;for(const f of fs.slice(0,Math.max(0,room))){const p=await mkPic(f).catch(()=>null);p?out.push(p):bad++}if(fs.length>room)toast('ដាក់រូបបានអតិបរមា '+MAXPICS+' សន្លឹកក្នុងមួយកិច្ចការ');if(bad)toast('មិនអាចអានរូប '+bad+' សន្លឹកបានទេ');return out}
 A.hpick=()=>pickPics(async fs=>{const ps=await takePics(fs,MAXPICS-HWP.length);HWP.push(...ps);const e=$('#hpp');if(e)e.innerHTML=hpPics()});
 A.hprm=id=>{if(id=='*'){dropPics('',HWP.splice(0))}else{const i=HWP.findIndex(p=>p.id==id);if(i<0)return;dropPics('',[HWP[i]]);HWP.splice(i,1)}const e=$('#hpp');if(e)e.innerHTML=hpPics()};
-A.hwadd=v=>{const [k,id]=v.split('|'),h=sd(k).hw.find(x=>x.id==id);if(!h)return;const room=MAXPICS-(h.pics||[]).length;if(room<=0)return toast('រូបពេញ '+MAXPICS+' សន្លឹកហើយ');pickPics(async fs=>{const ps=await takePics(fs,room);if(!ps.length)return;h.pics=[...(h.pics||[]),...ps];await save(k);rh();syncPics(k)})};
 async function showPics(k,hid,ps,ttl,i0){
   const tk=++FVT,bl=ps.map(p=>getFileBlob(k,p));
   fvOpen(ttl+' · '+ps.length+' រូប',ps.map((p,i)=>`<div class="mb-5" id="hv${i}" style="scroll-margin-top:64px"><div class="flex items-center gap-1 mb-1.5 text-xs text-slate-400"><span class="flex-1">រូបទី ${i+1}/${ps.length}</span><span class="dl"></span><button data-fv="pd" data-v="${k}|${hid}|${p.id}" class="text-red-400 px-2 py-1" title="លុបរូបនេះ"><i class="fa-solid fa-trash"></i></button></div><div class="hvb rounded-xl bg-slate-800/50 min-h-[10rem] flex items-center justify-center text-sm text-slate-400 animate-pulse">កំពុងបើក…</div></div>`).join(''),false);
@@ -1182,8 +1185,8 @@ A.hpdel=v=>{const [k,hid,pid]=v.split('|');if(k=='P'){if(!confirm('លុបរ�
 const hwForm=sel=>`<div class="space-y-2 mb-3">${sel?`<select id="hs" class="inp">${S.map(s=>`<option value="${s[0]}">${s[1]}</option>`).join('')}</select>`:''}<div id="hp" class="flex flex-wrap gap-1.5">${pills()}</div><input id="ht" class="inp" placeholder="ប្រធានបទ (មិនបាច់វាយក៏បាន)…">${hpBox()}<label class="block text-xs text-slate-400">ថ្ងៃកំណត់ប្រគល់ (Deadline)<input id="hd" type="date" class="inp mt-1"></label><button data-a="addhw" class="btn w-full"><i class="fa-solid fa-plus"></i>បន្ថែមកិច្ចការ</button></div>`;
 A.hty=v=>{v=+v;HSEL.has(v)?HSEL.delete(v):HSEL.add(v);$('#hp').innerHTML=pills()};
 function hw(){
-  const k=view,l=sd(k).hw,dn=l.filter(h=>h.done).length;
-  $('#pane').innerHTML=(HSH?'':hwForm(false))+(l.length?`<div class="flex justify-end mb-2">${hshBtn()}</div><div class="h-1.5 rounded bg-slate-800 mb-1"><div class="h-1.5 rounded bg-emerald-500 transition-all" style="width:${dn/l.length*100}%"></div></div><p class="text-xs text-slate-400 mb-2">បានបញ្ចប់ ${dn}/${l.length} · តម្រៀបតាមថ្ងៃកំណត់ជិតបំផុត</p>`:'')+hwGroups(l.map(h=>[h,k]))+(HSH?'<div style="height:190px"></div>':'');
+  const k=view,l=sd(k).hw;
+  $('#pane').innerHTML=(HSH?'':hwForm(false))+(l.length?`<div class="flex items-center justify-between gap-2 mb-2"><p class="text-xs text-slate-400">${l.length} កិច្ចការ · តម្រៀបតាមថ្ងៃកំណត់ជិតបំផុត</p>${hshBtn()}</div>`:'')+hwGroups(l.map(h=>[h,k]))+(HSH?'<div style="height:190px"></div>':'');
   const hi=$('#ht');if(hi)hi.onkeydown=e=>{if(e.key=='Enter')A.addhw()};hshBar();
   syncPics(k);
 }
@@ -1192,9 +1195,9 @@ function allhw(){
   $('#main').innerHTML=`<div class="max-w-3xl mx-auto"><div class="flex items-start justify-between gap-2 mb-3"><div><h2 class="font-extrabold text-xl mb-1">កិច្ចការទាំងអស់</h2><p class="text-xs text-slate-400">តម្រៀបតាមថ្ងៃកំណត់ជិតបំផុតមុន</p></div>${hshBtn()}</div><div class="glass p-4 md:p-5">${HSH?'':hwForm(true)}${hwGroups(it)}${HSH?'<div style="height:190px"></div>':''}</div></div>`;
   hshBar();S.forEach(s=>syncPics(s[0]));
 }
-A.addhw=()=>{const sl=[...HSEL].sort(),t=$('#ht').value.trim(),k=$('#hs')?.value||view;if(!t&&!sl.length&&!HWP.length)return toast('សូមជ្រើសប្រភេទ វាយប្រធានបទ ឬដាក់រូបសិន');const pics=HWP.splice(0);sd(k).hw.push({id:Date.now().toString(36),t,ty:sl,due:$('#hd').value,done:false,...(pics.length?{pics}:{})});save(k);rh();if(pics.length)syncPics(k)};
-A.tg=v=>{const [k,id]=v.includes('|')?v.split('|'):[view,v],h=sd(k).hw.find(x=>x.id==id);h.done=!h.done;save(k);rh()};
-A.dh=v=>{if(!confirm('លុបកិច្ចការនេះឬ?'))return;const [k,id]=v.includes('|')?v.split('|'):[view,v];dropPics(k,sd(k).hw.find(x=>x.id==id)?.pics);sd(k).hw=sd(k).hw.filter(x=>x.id!=id);save(k);rh()};
+A.addhw=()=>{const sl=[...HSEL].sort(),t=$('#ht').value.trim(),k=$('#hs')?.value||view;if(!t&&!sl.length&&!HWP.length)return toast('សូមជ្រើសប្រភេទ វាយប្រធានបទ ឬដាក់រូបសិន');const pics=HWP.splice(0);sd(k).hw.push({id:Date.now().toString(36),t,ty:sl,due:$('#hd').value,...(pics.length?{pics}:{})});save(k);rh();if(pics.length)syncPics(k)};
+const delHw=(k,id)=>{dropPics(k,sd(k).hw.find(x=>x.id==id)?.pics);sd(k).hw=sd(k).hw.filter(x=>x.id!=id);save(k);rh()};
+A.dh=v=>{if(!confirm('លុបកិច្ចការនេះឬ?'))return;const [k,id]=v.includes('|')?v.split('|'):[view,v];delHw(k,id)};
 A.hask=async v=>{
   const [k,id]=v.split('|'),h=sd(k).hw.find(x=>x.id==id);if(!h)return;
   go(k);tab='ai';render();AIK=k;IMGS=[];ATT=null;
@@ -1204,6 +1207,71 @@ A.hask=async v=>{
   if(view==k&&tab=='ai'){ai();const i=$('#ci');if(i){i.focus();try{i.setSelectionRange(i.value.length,i.value.length)}catch(e){}}}
   toast(!ps.length?'កិច្ចការនេះគ្មានរូបភាពទេ — វាយអ្វីដែលចង់សួរ គ្រូ AI':(h.pics||[]).length>MAXIMG?'ភ្ជាប់បាន '+IMGS.length+' រូបដំបូង (AI អានបានអតិបរមា '+MAXIMG+' រូបក្នុងមួយសារ) — វាយអ្វីដែលចង់ឲ្យ AI ធ្វើ':IMGS.length<ps.length?'ភ្ជាប់បានតែ '+IMGS.length+'/'+ps.length+' រូប (ខ្លះមិនទាន់មាននៅលើឧបករណ៍នេះ)':'បានភ្ជាប់រូប '+IMGS.length+' សន្លឹក — វាយអ្វីដែលចង់ឲ្យ AI ធ្វើ រួចចុចផ្ញើ');
 };
+
+// ---------- EDIT A HOMEWORK TASK: subject, type, topic, due date and photos (changes are applied only when you press save) ----------
+let HED=null; // {k,id,ty:Set(index),pics:[],add:[new photos not saved yet],rm:[old photos to delete on save],th:{id:dataURL}}
+const edClose=()=>{$('#hed')?.remove();HED=null};
+const edCancel=()=>{if(!HED)return;dropPics('',HED.add);edClose()};
+addEventListener('keydown',e=>{if(e.key=='Escape'&&HED&&!$('#fv'))edCancel()});
+const edTy=()=>HC.map((c,i)=>`<button type="button" data-e="ty" data-v="${i}" class="hpill" style="color:${c[1]};border-color:${HED.ty.has(i)?c[1]:c[1]+'44'};background:${HED.ty.has(i)?c[1]+'33':'transparent'}">${HED.ty.has(i)?'✓ ':''}${c[0]}</button>`).join('');
+const edPics=()=>HED.pics.length?`<div class="grid grid-cols-2 sm:grid-cols-3 gap-2">${HED.pics.map(p=>`<div class="relative rounded-xl overflow-hidden bg-slate-800/60" style="aspect-ratio:4/3"><img data-th="${p.id}" alt="" class="w-full h-full object-cover" src="${HED.th[p.id]||'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='}"><div class="absolute top-1 right-1 flex gap-1"><button type="button" data-e="rep" data-v="${p.id}" class="chip !px-2 !py-1" title="ដូររូបនេះ" aria-label="ដូររូបនេះ">🔄</button><button type="button" data-e="rm" data-v="${p.id}" class="chip !px-2 !py-1 !text-red-300" title="ដកចេញ" aria-label="ដកចេញ">✕</button></div></div>`).join('')}</div>`:'<p class="text-xs text-slate-400">មិនទាន់មានរូបភាពទេ</p>';
+function edShowPics(){const E=HED;if(!E)return;$('#he-p').innerHTML=edPics();$('#he-n').textContent=E.pics.length+'/'+MAXPICS;edThumbs()}
+async function edThumbs(){
+  const E=HED;if(!E)return;
+  for(const p of [...E.pics]){
+    if(E.th[p.id]!==undefined)continue;E.th[p.id]='';
+    const b=await getFileBlob(E.k,p).catch(()=>null),u=b?await shrink(b,360,.7):null;if(HED!==E)return;
+    const i=document.querySelector(`#hed img[data-th="${p.id}"]`);
+    if(u){E.th[p.id]=u;if(i)i.src=u}else if(i)i.outerHTML='<span class="absolute inset-0 flex items-center justify-center text-[11px] text-slate-400 text-center px-2">រូបនេះមិនទាន់មាននៅលើឧបករណ៍នេះទេ</span>';
+  }
+}
+A.hwe=v=>{
+  const [k,id]=v.split('|'),h=sd(k).hw.find(x=>x.id==id);if(!h||$('#hed'))return;
+  HED={k,id,ty:new Set(htyi(h)),pics:[...(h.pics||[])],add:[],rm:[],th:{}};
+  const o=document.createElement('div');o.id='hed';o.className='fixed inset-0 z-50 overflow-y-auto ovbg';document.body.appendChild(o);
+  o.onclick=e=>{const a=e.target.closest('[data-e]');if(a)edAct(a.dataset.e,a.dataset.v)};
+  o.innerHTML=`<div class="max-w-lg mx-auto px-4 py-4"><div class="glass p-4 space-y-3"><div class="flex items-center gap-2"><b class="flex-1">✏️ កែកិច្ចការ</b><button data-e="cancel" class="btn btn-sec px-3 py-1.5" aria-label="បិទ"><i class="fa-solid fa-xmark"></i></button></div>
+  <label class="block text-xs text-slate-400">មុខវិជ្ជា<select id="he-s" class="inp mt-1">${S.map(s=>`<option value="${s[0]}"${s[0]==k?' selected':''}>${s[1]}</option>`).join('')}</select></label>
+  <div><p class="text-xs text-slate-400 mb-1">ប្រភេទ</p><div id="he-ty" class="flex flex-wrap gap-1.5">${edTy()}</div></div>
+  <label class="block text-xs text-slate-400">ប្រធានបទ<input id="he-t" class="inp mt-1" maxlength="300" placeholder="ប្រធានបទ (មិនបាច់វាយក៏បាន)…" value="${esc(htitle(h))}"></label>
+  <div><label class="block text-xs text-slate-400">ថ្ងៃកំណត់ប្រគល់ (Deadline)<input id="he-d" type="date" class="inp mt-1" value="${esc(h.due||'')}"></label><div class="flex flex-wrap gap-1.5 mt-1.5"><button data-e="due" data-v="1" class="chip">ស្អែក</button><button data-e="due" data-v="3" class="chip">+៣ ថ្ងៃ</button><button data-e="due" data-v="7" class="chip">+១ សប្តាហ៍</button><button data-e="due" data-v="" class="chip">ដកថ្ងៃចេញ</button></div></div>
+  <div><div class="flex items-center justify-between mb-1.5"><p class="text-xs text-slate-400">រូបភាព <span id="he-n"></span></p><button data-e="add" class="chip">📷 បន្ថែមរូប</button></div><div id="he-p"></div></div>
+  <div class="flex gap-2 pt-1"><button data-e="save" class="btn flex-1">💾 រក្សាទុក</button><button data-e="cancel" class="btn btn-sec">បោះបង់</button></div>
+  <button data-e="del" class="text-xs text-red-300 w-full text-center py-1.5">🗑 លុបកិច្ចការនេះ</button></div></div>`;
+  edShowPics();
+};
+const edGone=(E,p)=>{const j=E.add.findIndex(x=>x.id==p.id);if(j>=0){E.add.splice(j,1);dropPics('',[p])}else E.rm.push(p)}; // a photo added in this editor is erased at once; an old one only when you save
+function edAct(a,v){
+  const E=HED;if(!E||E.busy)return;
+  if(a=='cancel')return edCancel();
+  if(a=='save')return edSave();
+  if(a=='ty'){v=+v;E.ty.has(v)?E.ty.delete(v):E.ty.add(v);$('#he-ty').innerHTML=edTy();return}
+  if(a=='due'){let s='';if(v){const d=new Date(today()+'T00:00'),p=n=>String(n).padStart(2,'0');d.setDate(d.getDate()+ +v);s=d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())}$('#he-d').value=s;return}
+  if(a=='add'){const room=MAXPICS-E.pics.length;if(room<=0)return toast('រូបពេញ '+MAXPICS+' សន្លឹកហើយ');pickPics(async fs=>{const ps=await takePics(fs,room);if(HED!==E||!ps.length)return;E.pics.push(...ps);E.add.push(...ps);edShowPics()});return}
+  if(a=='rm'){const i=E.pics.findIndex(p=>p.id==v);if(i<0)return;edGone(E,E.pics.splice(i,1)[0]);edShowPics();return}
+  if(a=='rep'){pickPics(async fs=>{const ps=await takePics(fs.slice(0,1),1);if(HED!==E||!ps.length)return;const i=E.pics.findIndex(p=>p.id==v);if(i<0){dropPics('',ps);return}const old=E.pics[i];E.pics[i]=ps[0];E.add.push(ps[0]);edGone(E,old);edShowPics()});return}
+  if(a=='del'){if(!confirm('លុបកិច្ចការនេះឬ?'))return;dropPics('',E.add);edClose();delHw(E.k,E.id);return}
+}
+async function edSave(){
+  const E=HED,h=sd(E.k).hw.find(x=>x.id==E.id);if(!h){edClose();return}
+  const t=$('#he-t').value.trim(),due=$('#he-d').value,nk=$('#he-s').value,ty=[...E.ty].sort((a,b)=>a-b);
+  if(!t&&!ty.length&&!E.pics.length)return toast('សូមដាក់ប្រភេទ ប្រធានបទ ឬរូបយ៉ាងហោចណាស់មួយ');
+  E.busy=1;let pics=E.pics;const old=[];
+  if(nk!=E.k){ // another subject: photos already in the cloud are copied under the new subject (they are stored per subject)
+    const out=[],made=[];let bad=0;
+    for(const p of pics){
+      if(!(p.cl>0)){out.push(p);continue} // only on this device so far: the same photo simply syncs under the new subject
+      const b=await getFileBlob(E.k,p).catch(()=>null),q=b?await mkPic(b).catch(()=>null):null;
+      if(!q){bad++;break}out.push(q);made.push(q);old.push(p);
+    }
+    if(bad){E.busy=0;dropPics('',made);return toast('មិនអាចប្តូរមុខវិជ្ជាបានទេ ព្រោះរូបខ្លះមិនទាន់មាននៅលើឧបករណ៍នេះ')}
+    pics=out;
+  }
+  h.t=t;h.ty=ty;h.due=due;delete h.done;if(pics.length)h.pics=pics;else delete h.pics;
+  if(nk!=E.k){sd(E.k).hw=sd(E.k).hw.filter(x=>x!==h);sd(nk).hw.push(h);await save(E.k)}
+  await save(nk);dropPics(E.k,[...E.rm,...old]);
+  const moved=nk!=E.k;edClose();rh();syncPics(nk);toast(moved?'បានផ្លាស់ទៅ '+subj(nk)[1]+' ✓':'បានកែកិច្ចការ ✓');
+}
 
 // ---------- AI ENGINE (100% Free: Groq + OpenRouter + Free Fallback) ----------
 const VIS=['meta-llama/llama-4-scout-17b-16e-instruct','meta-llama/llama-4-maverick-17b-128e-instruct'];
@@ -1919,7 +1987,7 @@ const ENPAT=[
   [/^សរុប (\d+) ប័ណ្ណ · ត្រូវរំលឹកថ្ងៃនេះ (\d+) ប័ណ្ណ · សំណួរដែលឆ្លើយខុសនឹងត្រូវបន្ថែមមកទីនេះដោយស្វ័យប្រវត្តិ$/,'$1 cards · $2 due today · wrong quiz answers are added here automatically'],
   [/^📇 មើលប័ណ្ណទាំងអស់ \((\d+)\)$/,'📇 View all cards ($1)'],
   [/^ពិន្ទុថ្មីៗ៖/,'Recent scores:'],
-  [/^បានបញ្ចប់ (\d+)\/(\d+) · តម្រៀបតាមថ្ងៃកំណត់ជិតបំផុត$/,'Done $1/$2 · sorted by nearest deadline'],
+  [/^(\d+) កិច្ចការ · តម្រៀបតាមថ្ងៃកំណត់ជិតបំផុត$/,'$1 tasks · sorted by nearest deadline'],
   [/^📒 កំហុសរបស់ខ្ញុំ \(.+\)$/,'📒 My mistakes (English)'],
   [/^✗ ចម្លើយរបស់ខ្ញុំ៖ /,'✗ My answer: '],[/^✓ ចម្លើយត្រឹមត្រូវ៖ /,'✓ Correct answer: '],
   [/^កំពុងបង្កើតប័ណ្ណ /,'Creating cards '],[/^កំពុងបង្កើតសំណួរ /,'Creating questions '],
@@ -2303,7 +2371,7 @@ function report(){
 }
 A.coach=async(_,b)=>{
   b.disabled=true;$('#co').innerHTML='<p class="text-slate-400">កំពុងវិភាគការសិក្សារបស់អ្នក…</p>';
-  const rows=S.map(s=>{const a=subAvg(s[0]);return `${s[1]}: ${subMins(s[0])} min, ${a==null?'no quiz':'quiz '+a+'%'}, hw pending ${sd(s[0]).hw.filter(h=>!h.done).length}`}).join('\n'),pf=ME.profile||{};
+  const rows=S.map(s=>{const a=subAvg(s[0]);return `${s[1]}: ${subMins(s[0])} min, ${a==null?'no quiz':'quiz '+a+'%'}, hw pending ${sd(s[0]).hw.length}`}).join('\n'),pf=ME.profile||{};
   const r=await ask([{role:'system',content:`You are an encouraging study coach for a Cambodian Grade 12 student. Reply in simple, motivating Khmer using bullet points.`},{role:'user',content:`Streak ${streakN} days.\n${rows}\nGive me: 1) ចំណុចធ្វើបានល្អ, 2) មុខវិជ្ជាដែលត្រូវប្រុងប្រយ័ត្ន, 3) ដំបូន្មានខ្លីៗសម្រាប់សប្តាហ៍ក្រោយ។`}]);
   b.disabled=false;const o=$('#co');if(o)o.innerHTML=r?md(r):`<p class="text-amber-300">មិនអាចទាញយោបល់បានទេ។</p>`;
 };
@@ -2343,7 +2411,7 @@ const BADGES=(tot,q,mast,ra)=>[
 A.plan=async(_,b)=>{
   b.disabled=true;$('#co').innerHTML='<p class="text-slate-400">កំពុងរៀបចំផែនការសិក្សា…</p>';
   const pf=ME.profile||{},ex=BAC,left=Math.ceil((new Date(ex.date+'T00:00')-new Date(today()+'T00:00'))/864e5);
-  const rows=S.map(s=>{const a=avgQ(s[0]);return `${s[1]}: ${a==null?'មិនទាន់ធ្វើសំណួរ':'ពិន្ទុ '+a+'%'}, កិច្ចការសល់ ${sd(s[0]).hw.filter(h=>!h.done).length}`}).join('\n');
+  const rows=S.map(s=>{const a=avgQ(s[0]);return `${s[1]}: ${a==null?'មិនទាន់ធ្វើសំណួរ':'ពិន្ទុ '+a+'%'}, កិច្ចការសល់ ${sd(s[0]).hw.length}`}).join('\n');
   const r=await ask([{role:'system',content:`You are a study planner for a Cambodian Grade 12 student. Reply in simple Khmer. Create a clear 7-day study schedule, assigning 2 subjects per day with concrete tasks.`},{role:'user',content:`${ex?`Exam: ${ex.name} in ${left} days.`:''}\n${rows}`}]);
   b.disabled=false;const o=$('#co');if(o)o.innerHTML=r?md(r):`<p class="text-amber-300">មិនអាចបង្កើតផែនការបានទេ។</p>`;
 };
@@ -2352,7 +2420,7 @@ async function importBackup(file){
     const o=JSON.parse(await file.text());if(!o.subjects)throw new Error('x');let n=0;
     const un=(a,b,key)=>{const m=new Set((a||[]).map(key));return [...(a||[]),...(b||[]).filter(x=>!m.has(key(x)))]};
     for(const k of Object.keys(o.subjects)){if(!S.some(s=>s[0]==k))continue;const src=o.subjects[k],d=sd(k);
-      d.nl=un(d.nl,src.nl,x=>x.id);d.cards=un(d.cards,src.cards,x=>x.f+'|'+x.b);d.mist=un(d.mist,src.mist,x=>x.i);d.hw=un(d.hw,src.hw,x=>x.id);d.forms=un(d.forms,src.forms,x=>x.t+'|'+(x.src||''));d.scores=un(d.scores,src.scores,x=>JSON.stringify(x));d.know={...(src.know||{}),...(d.know||{})};
+      d.nl=un(d.nl,src.nl,x=>x.id);d.cards=un(d.cards,src.cards,x=>x.f+'|'+x.b);d.mist=un(d.mist,src.mist,x=>x.i);d.hw=un(d.hw,src.hw,x=>x.id);hwArch(d);d.forms=un(d.forms,src.forms,x=>x.t+'|'+(x.src||''));d.scores=un(d.scores,src.scores,x=>JSON.stringify(x));d.know={...(src.know||{}),...(d.know||{})};
       await save(k);n++}
     toast('បាននាំចូលទិន្នន័យ '+n+' មុខវិជ្ជា ✓');render();
   }catch(e){toast('ឯកសារ Backup មិនត្រឹមត្រូវ')}
@@ -2383,7 +2451,7 @@ A.sharekeys=async()=>{
 // ---------- DAILY MISSIONS & CHEAT SHEET ----------
 function missionsCard(){
   const t=today();let hwDue=0;
-  S.forEach(s=>sd(s[0]).hw.forEach(h=>{if(!h.done&&h.due&&h.due<=t)hwDue++}));
+  S.forEach(s=>sd(s[0]).hw.forEach(h=>{if(h.due&&h.due<=t)hwDue++}));
   const cdT=S.reduce((n,s)=>n+dueC(s[0]).length,0),cd=[...S].sort((a,b)=>dueC(b[0]).length-dueC(a[0]).length)[0][0];
   const wk=S.map(s=>[s,avgQ(s[0])]).filter(x=>x[1]!=null).sort((a,b)=>a[1]-b[1])[0];
   const m=[
