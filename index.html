@@ -81,6 +81,22 @@ input[type=date].inp{-webkit-appearance:auto!important;appearance:auto!important
 .navon{color:#fff}
 .ovbg{background:#060916}
 html.light .ovbg{background:#eef2f7}
+#wsv{position:fixed;top:0;right:0;bottom:0;left:0;z-index:50;display:flex;flex-direction:column;overscroll-behavior:contain}#wsv,#wsv *{box-sizing:border-box}
+#wsv .wb{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}#wsv .wi{max-width:42rem;margin:0 auto;padding:1rem .9rem max(2.5rem,env(safe-area-inset-bottom));display:grid;gap:.9rem}#wsv .wt{min-width:0;flex:1}#wsv .wt b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.92rem;line-height:1.5}
+#wsv .wcd{padding:1rem 1.05rem}#wsv .wh{display:flex;align-items:center;gap:.65rem;margin-bottom:.7rem}#wsv .wh b{flex:1;min-width:0}#wsv .wcd .wk,#wsv .wcd .wf{margin-top:.7rem}#wsv .wfoot{padding:.95rem}#wsv .wfoot p{margin:0 0 .7rem}
+#wsv .wr{display:flex;flex-wrap:wrap;gap:.5rem}#wsv .wc{display:flex;flex-wrap:wrap;gap:.5rem;justify-content:center}
+.wtop{display:flex;align-items:center;gap:.5rem;padding:.55rem .75rem;padding-top:max(.55rem,env(safe-area-inset-top));background:rgba(15,23,42,.94);border-bottom:1px solid rgba(148,163,184,.2)}
+html.light .wtop{background:rgba(255,255,255,.96);border-color:rgba(100,116,139,.28)}
+.wbar{height:3px;background:rgba(148,163,184,.22)}.wbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#10b981,#3b82f6);transition:width .3s}
+.wib{width:2.6rem;height:2.6rem;flex:none;border-radius:.8rem;display:inline-flex;align-items:center;justify-content:center;background:rgba(51,65,85,.75);border:1px solid rgba(148,163,184,.2);color:#e2e8f0}
+.wib.on{background:linear-gradient(135deg,#059669,#10b981);border-color:transparent;color:#fff}
+html.light .wib{background:rgba(226,232,240,.95);border-color:rgba(100,116,139,.3);color:#1e293b}
+html.light .wib.on{background:linear-gradient(135deg,#059669,#10b981);color:#fff}
+.wq{font-size:1.06rem;line-height:1.95;overflow-wrap:anywhere}.wq .katex{font-size:1.06em}.wq .katex-display{overflow-x:auto;overflow-y:hidden;max-width:100%}
+.wn{width:2.05rem;height:2.05rem;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;background:linear-gradient(135deg,#2563eb,#4f46e5);color:#fff;flex:none}
+textarea.wa{width:100%;min-height:7.6rem;font-size:1rem;line-height:1.85;resize:vertical;margin-top:.7rem}
+.wk{border-left:3px solid #10b981;background:rgba(16,185,129,.11);border-radius:.8rem;padding:.65rem .85rem}
+.wf{border-radius:.8rem;padding:.65rem .85rem;font-size:.92rem;line-height:1.7}.wf.ok{background:rgba(16,185,129,.14);border:1px solid rgba(16,185,129,.45)}.wf.no{background:rgba(245,158,11,.13);border:1px solid rgba(245,158,11,.45)}.wf.nt{background:rgba(148,163,184,.14);border:1px solid rgba(148,163,184,.35)}
 .sym{padding:.2rem .6rem;font-size:.95rem;flex-shrink:0;line-height:1.3}
 .offb{background:#f59e0b;color:#1c1917;font-size:11.5px;font-weight:700;text-align:center;padding:4px 10px;line-height:1.45;flex-shrink:0}
 .seg{padding:.42rem .5rem;border-radius:.75rem;font-size:.78rem;font-weight:600;border:1px solid rgba(148,163,184,.25);background:rgba(51,65,85,.5);color:#cbd5e1;transition:all .15s;display:flex;align-items:center;justify-content:center;gap:.35rem}
@@ -1287,7 +1303,7 @@ async function checkKeys(){
 const kl=n=>(KEYS[n]||'').split(/[\s,;]+/).map(x=>x.replace(/[^A-Za-z0-9_\-\.]/g,'')).filter(x=>x.length>10);
 const shuf=a=>[...a].sort(()=>Math.random()-.5);
 const jparse=t=>JSON.parse(String(t||'').replace(/^[\s\S]*?(\{[\s\S]*\})[\s\S]*$/,'$1'));
-const MATHF='MATH FORMAT: write every formula in LaTeX — inline $...$, display $$...$$ on its own line. Never plain-text math (no x^2, sqrt(), 1/2): use $x^{2}$, $\\sqrt{x}$, $\\frac{1}{2}$, $\\lim_{x\\to 0}$, $\\vec{AB}$. Never put ** or _ markdown inside formulas.';
+const MATHF='MATH FORMAT: write every formula in LaTeX — inline $...$, display $$...$$ on its own line. Never plain-text math (no x^2, sqrt(), 1/2): use $x^{2}$, $\\sqrt{x}$, $\\frac{1}{2}$, $\\lim_{x\\to 0}$, $\\vec{AB}$. Never put ** or _ markdown inside formulas. Chemical formulas, ions, units with a power and every variable are formulas too — even a single one: write $\\mathrm{Fe^{2+}}$, $\\mathrm{H_{2}O_{2}}$, $E^{\\circ}_{cell}$, $\\mathrm{g\\,mol^{-1}}$, never bare Fe^{2+} or H_{2}O_{2} outside $…$. Never put ^ or _ inside \\text{…}: write $\\text{g}\\cdot\\text{mol}^{-1}$.';
 const parseQuiz=(t,k)=>String(t||'').replace(/```[a-z]*/gi,'').split(/^\s*-{3,}\s*$/m).map(b=>{const m=b.match(/Q\s*\d*\s*[:：.)]\s*([\s\S]*?)\n\s*A\s*[):.：]\s*([\s\S]*?)\n\s*B\s*[):.：]\s*([\s\S]*?)\n\s*C\s*[):.：]\s*([\s\S]*?)\n\s*D\s*[):.：]\s*([\s\S]*?)\n\s*(?:ANSWER|ANS|ចម្លើយ)\s*[:：]\s*\(?([A-Da-d])\)?[^\n]*(?:\n\s*(?:WHY|EXPLANATION|ហេតុផល)\s*[:：]\s*([\s\S]*))?/i);if(!m)return null;return{q:ux(m[1]),options:[m[2],m[3],m[4],m[5]].map(ux),answer:'ABCD'.indexOf(m[6].toUpperCase()),why:ux(m[7]||''),k}}).filter(x=>x&&x.q&&x.options.every(Boolean)&&x.answer>=0&&!wrongLang(x.q+x.options.join('')+x.why));
 const ux=x=>fixTex(unang(x)); // clean one generated quiz/card field: no <front:> template, repaired formulas
 const mathy=c=>!/\$/.test((c.f||'')+(c.b||''))&&/[|^√*\/²³≠≤≥∈θπ]|\b[a-z]\d\b|\([^)]*[+\-*\/][^)]*\)/i.test((c.f||'')+(c.b||''));
@@ -1533,7 +1549,7 @@ const srcSel=(k,all)=>`<select id="src" class="inp">${all?'<option value="all">�
 function printDoc(title,html,w0,bare){
   const w=w0||window.open('','_blank');if(!w)return toast('សូមអនុញ្ញាតឱ្យបើកទំព័រថ្មី (pop-up)');
   if(w0){try{w.document.open()}catch(e){}}
-  w.document.write('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(title)+'</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css"><style>body{font-family:"Kantumruy Pro","Noto Sans Khmer",system-ui,sans-serif;max-width:760px;margin:18px auto;padding:0 14px;color:#111;line-height:1.75}h1{font-size:20px}h3{margin:18px 0 4px;color:#1d4ed8;font-size:17px;border-bottom:1px solid #dbeafe;padding-bottom:2px}.md p{margin:6px 0}.md h1,.md h2,.md h3,.md h4{margin:14px 0 4px;color:#111;font-size:15px;border:0}.md table{border-collapse:collapse;width:100%;margin:8px 0;font-size:13px}.md th,.md td{border:1px solid #9ca3af;padding:4px 8px;vertical-align:top}.md th{background:#eff6ff}.md blockquote{margin:8px 0;padding:2px 12px;border-left:3px solid #93c5fd;background:#f0f7ff}.md ul,.md ol{padding-left:22px;margin:6px 0}.md code{background:#f3f4f6;padding:0 4px;border-radius:4px}.md hr{border:0;border-top:1px solid #e5e7eb;margin:10px 0}@media print{h3{break-after:avoid}.md table,.md blockquote{break-inside:avoid}}</style></head><body>'+(bare?'':'<h1>'+esc(title)+' · NGS-HUB</h1>')+html+'<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"><\/script><script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"><\/script><script>addEventListener("load",function(){try{renderMathInElement(document.body,'+JSON.stringify(KOPT)+')}catch(e){}var go=function(){setTimeout(function(){print()},500)};try{document.fonts.ready.then(go,go)}catch(e){go()}})<\/script></body></html>');
+  w.document.write('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(title)+'</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css"><style>body{font-family:"Kantumruy Pro","Noto Sans Khmer",system-ui,sans-serif;max-width:760px;margin:18px auto;padding:0 14px;color:#111;line-height:1.75}h1{font-size:20px}h3{margin:18px 0 4px;color:#1d4ed8;font-size:17px;border-bottom:1px solid #dbeafe;padding-bottom:2px}.md p{margin:6px 0}.md h1,.md h2,.md h3,.md h4{margin:14px 0 4px;color:#111;font-size:15px;border:0}.md table{border-collapse:collapse;width:100%;margin:8px 0;font-size:13px}.md th,.md td{border:1px solid #9ca3af;padding:4px 8px;vertical-align:top}.md th{background:#eff6ff}.md blockquote{margin:8px 0;padding:2px 12px;border-left:3px solid #93c5fd;background:#f0f7ff}.md ul,.md ol{padding-left:22px;margin:6px 0}.md code{background:#f3f4f6;padding:0 4px;border-radius:4px}.md hr{border:0;border-top:1px solid #e5e7eb;margin:10px 0}@media print{h3{break-after:avoid}.md table,.md blockquote{break-inside:avoid}}</style></head><body>'+(bare?'':'<h1>'+esc(title)+' · NGS-HUB</h1>')+html+'<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"><\/script><script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"><\/script><script>var subSup='+subSup+';var plainTex='+plainTex+';var KOPT='+JSON.stringify(KOPT)+';var rm='+rm+';addEventListener("load",function(){try{rm(document.body)}catch(e){}var go=function(){setTimeout(function(){print()},500)};try{document.fonts.ready.then(go,go)}catch(e){go()}})<\/script></body></html>');
   w.document.close();
 }
 A.prf=()=>printDoc(subj(view)[1]+' · រូបមន្ត',fL(view).filter(x=>(x.src||'')==fsel(view)).map(({t,b})=>{t=String(t||'').replace(/^💬\s*/,'');const nz=x=>String(x).replace(/[#*_`$\\>|\s]/g,''),ls=String(b||'').split('\n'),f=ls.findIndex(x=>x.trim());if(f>=0&&t&&nz(ls[f])==nz(t))ls.splice(f,1);return '<h3>'+esc(t)+'</h3>'+md(ls.join('\n'))}).join(''));
@@ -1564,7 +1580,39 @@ async function getSrc(k,v,q){
 // Models often write chemistry like \mathrm{ZnCl_2_{(aq)}} (a double subscript that KaTeX refuses and shows as red source code), use \ce{} (not installed),
 // or stop in the middle of a formula when the answer hits the token limit. These repairs make the maths render instead of showing code.
 const MQRE='\\$\\$[\\s\\S]+?\\$\\$|\\$[^$\\n]+?\\$|\\\\\\([\\s\\S]+?\\\\\\)|\\\\\\[[\\s\\S]+?\\\\\\]';
+// The AI often forgets the $…$ around a formula and writes Fe^{2+}, H_{2}O_{2}, E^{\circ}_{cell}, g mol^{-1} or \rightarrow as plain text. Wrap such runs so they render as maths.
+const SCR=String.raw`[_^]\{(?:[^{}]|\{[^{}]*\})*\}`,BR=String.raw`\{(?:[^{}]|\{[^{}]*\})*\}`;
+const BARE=new RegExp(String.raw`(?<![A-Za-z0-9\\$_^{}])(?:(?:\d*[A-Z][a-z]?|\d+(?=[_^]\{)|[a-z]{1,4}(?=[_^]\{)|[(\[])(?:${SCR})*(?:(?:[A-Z][a-z]?|[()\[\]])(?:${SCR})*)*|\\(?:d?frac\s*${BR}\s*${BR}|sqrt\s*${BR}|(?:rightleftharpoons|longrightarrow|leftrightarrow|rightarrow|Rightarrow|Delta|times|cdot|circ|pm|approx|leq|geq|neq|mu|lambda|alpha|beta|gamma|omega|Omega|theta|pi|sigma|infty)(?![A-Za-z])))`,'g');
+function wrapBare(s){
+  if(!/[_^]\{|\\[a-zA-Z]/.test(s)||/\$|\\[(\[]/.test(s))return s;
+  const cnt=(t,c)=>t.split(c).length-1;
+  return s.replace(BARE,m=>{
+    if(m[0]=='\\')return '$'+m+'$';
+    let pre='',post='';
+    for(let g=0;g<6;g++){ // a bracket that opens or closes outside the run belongs to the sentence, not to the formula
+      if(m.endsWith(')')&&cnt(m,'(')<cnt(m,')')){post=')'+post;m=m.slice(0,-1)}
+      else if(m.endsWith(']')&&cnt(m,'[')<cnt(m,']')){post=']'+post;m=m.slice(0,-1)}
+      else if(m[0]=='('&&cnt(m,'(')>cnt(m,')')){pre+='(';m=m.slice(1)}
+      else if(m[0]=='['&&cnt(m,'[')>cnt(m,']')){pre+='[';m=m.slice(1)}
+      else break;
+    }
+    if(!/[_^]\{/.test(m))return pre+m+post;
+    const core=m.replace(new RegExp(SCR,'g'),'').replace(/^\d+/,''),t0=m.replace(/^\d+/,''),ups=(core.match(/[A-Z]/g)||[]).length;
+    const chem=ups>=2?/^(?:[A-Z][a-z]?|[()\[\]])+$/.test(core):/^[A-Z][a-z]?\^\{\d*[+\-]+\}(?:_\{[^{}]*\})?$/.test(t0)||/^(?:H|O|N|F|Cl|Br|I)_\{\d+\}$/.test(t0);
+    const unit=/^(?:mol|kg|mg|cm|dm|mm|km|min|atm)$/.test(core);
+    return pre+'$'+(chem||unit?'\\mathrm{'+fixTexIn(m)+'}':fixTexIn(m).replace(/\^\{\\circ\}([CF])$/,'^{\\circ}\\mathrm{$1}'))+'$'+post;
+  });
+}
 function fixTexIn(s){
+  // KaTeX refuses ^ and _ inside \text{…}: "\text{g mol^{-1}}" turns the whole formula red → move the script out: \text{g mol}^{-1}
+  s=s.replace(/\\(text|textrm|textbf|textit|mbox)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g,(m,cmd,c)=>{
+    if(!/(?<!\\)[_^]/.test(c))return m;
+    const re=/(?<!\\)([_^])\s*(\{(?:[^{}]|\{[^{}]*\})*\}|[A-Za-z0-9+\-])/g,seg=t=>(t=t.replace(/(?<!\\)[_^]/g,''))?'\\'+cmd+'{'+t+'}':'';
+    let o='',last=0,x;
+    while((x=re.exec(c))){o+=seg(c.slice(last,x.index).replace(/\s+$/,''))+x[1]+(x[2][0]=='{'?x[2]:'{'+x[2]+'}');last=re.lastIndex}
+    o+=seg(c.slice(last));
+    return /^[_^]/.test(o)?'{}'+o:o;
+  });
   s=s.replace(/\\ce\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g,(_,c)=>'\\mathrm{'+c.replace(/<=>/g,'\\rightleftharpoons ').replace(/->/g,'\\rightarrow ').replace(/([A-Za-z)\]])(\d+)/g,'$1_{$2}')+'}');
   for(let i=0;i<4;i++){
     const n=s.replace(/_\s*(?:\{([^{}]*)\}|([A-Za-z0-9]))\s*_\s*(?:\{([^{}]*)\}|([A-Za-z0-9]))/g,(_,a,b,c,d)=>'_{'+(a??b)+(c??d)+'}').replace(/\^\s*(?:\{([^{}]*)\}|([A-Za-z0-9+\-]))\s*\^\s*(?:\{([^{}]*)\}|([A-Za-z0-9+\-]))/g,(_,a,b,c,d)=>'^{'+(a??b)+(c??d)+'}');
@@ -1576,12 +1624,12 @@ function fixTexIn(s){
   return s;
 }
 function fixTex(t,dropTail){
-  t=String(t??'');if(!/[\\$]/.test(t))return t;
+  t=String(t??'');if(!/[\\$]|[_^]\{/.test(t))return t;
   const re=new RegExp(MQRE,'g');let out='',i=0,m,stop=false;
   const tail=(s,last)=>{ // text outside any finished formula: a formula opener left here belongs to a formula that was cut off
-    const j=s.search(/\$\$|\\\[|\\\(/);if(j>=0&&dropTail){stop=true;return s.slice(0,j)}
-    const d=s.indexOf('$');if(d>=0&&!/\$\$/.test(s)){if(last&&dropTail){stop=true;return s.slice(0,d)}return s.slice(0,d)+s.slice(d+1)}
-    return s;
+    const j=s.search(/\$\$|\\\[|\\\(/);if(j>=0&&dropTail){stop=true;return wrapBare(s.slice(0,j))}
+    const d=s.indexOf('$');if(d>=0&&!/\$\$/.test(s)){if(last&&dropTail){stop=true;return wrapBare(s.slice(0,d))}return wrapBare(s.slice(0,d)+s.slice(d+1))}
+    return wrapBare(s);
   };
   while((m=re.exec(t))){
     out+=tail(t.slice(i,m.index),false);if(stop)return out.trimEnd();
@@ -2889,7 +2937,7 @@ const qsSave=k=>setDoc(qsRef(k),{j:JSON.stringify((QSETS[k]||[]).slice(0,30))}).
 const sbtn=(a,v,ic,t,cl='')=>`<button data-a="${a}" data-v="${v}" title="${t}" aria-label="${t}" class="${cl||'text-slate-300 hover:text-white'}"><i class="fa-solid ${ic}"></i></button>`;
 function drawQS(){
   const k=view,z=$('#qsw');if(!z)return;const L=QSETS[k]||[];
-  z.innerHTML=L.length?`<details class="mt-3 glass-soft p-3"><summary class="cursor-pointer text-sm font-semibold">📂 ឈុតសំណួររបស់ខ្ញុំ (${L.length})</summary><div class="space-y-2 mt-2.5 max-h-[45vh] overflow-y-auto pr-1">${L.map(x=>`<div class="rounded-xl p-2.5 bg-black/10 text-sm flex items-center justify-between gap-2"><button data-a="qsplay" data-v="${x.id}" class="min-w-0 text-left"><span class="font-semibold break-words">${esc(x.t)}</span><span class="block text-xs text-slate-400">${x.qs.length} សំណួរ · ${esc(x.d||'')}${x.ws?' · 🖨 សន្លឹកលំហាត់':''}${x.lk?' · 🔮 ទំនងចេញ':''}${x.sim?' · 🔁 ស្រដៀងគ្នា':''}${x.sh?' · 👥 បានចែករំលែក':''}${x.from?' · ពី '+esc(x.from):''} · ចុចដើម្បីធ្វើម្តងទៀត</span></button><span class="flex gap-3.5 shrink-0 text-sm">${sbtn('qsprint',x.id,'fa-print','បោះពុម្ពជាសន្លឹកលំហាត់')}${sbtn('qsren',x.id,'fa-pen','ប្តូរឈ្មោះ')}${sbtn('qssh',x.id,'fa-share-nodes','ចែករំលែក')}${sbtn('qsdel',x.id,'fa-trash','លុប','text-red-400')}</span></div>`).join('')}</div></details>`:'';
+  z.innerHTML=L.length?`<details class="mt-3 glass-soft p-3"><summary class="cursor-pointer text-sm font-semibold">📂 ឈុតសំណួររបស់ខ្ញុំ (${L.length})</summary><div class="space-y-2 mt-2.5 max-h-[45vh] overflow-y-auto pr-1">${L.map(x=>`<div class="rounded-xl p-2.5 bg-black/10 text-sm flex items-center justify-between gap-2"><button data-a="${x.ws||x.lk?'wsopen':'qsplay'}" data-v="${x.id}" class="min-w-0 text-left"><span class="font-semibold break-words">${esc(x.t)}</span><span class="block text-xs text-slate-400">${x.qs.length} សំណួរ · ${esc(x.d||'')}${x.ws?' · 🖨 សន្លឹកលំហាត់':''}${x.lk?' · 🔮 ទំនងចេញ':''}${x.sim?' · 🔁 ស្រដៀងគ្នា':''}${x.sh?' · 👥 បានចែករំលែក':''}${x.from?' · ពី '+esc(x.from):''} · ${x.ws||x.lk?'ចុចដើម្បីបើកធំ ហើយសរសេរចម្លើយ':'ចុចដើម្បីធ្វើម្តងទៀត'}</span></button><span class="flex gap-3.5 shrink-0 text-sm">${sbtn('qsprint',x.id,'fa-print','បោះពុម្ពជាសន្លឹកលំហាត់')}${sbtn('qsren',x.id,'fa-pen','ប្តូរឈ្មោះ')}${sbtn('qssh',x.id,'fa-share-nodes','ចែករំលែក')}${sbtn('qsdel',x.id,'fa-trash','លុប','text-red-400')}</span></div>`).join('')}</div></details>`:'';
 }
 const qsFind=id=>(QSETS[view]||[]).find(x=>x.id==id);
 A.qsplay=id=>{const x=qsFind(id);if(!x)return;setQ({k:view,qs:x.qs.map(q=>({...q,k:view})),i:0,s:0,sid:id});quiz();$('#qz')?.scrollIntoView({block:'center'})};
@@ -2934,7 +2982,7 @@ A.mkws=async(_,b)=>{
   b.disabled=false;GENQ[k]=0;const here=()=>view==k&&tab=='quiz'&&$('#qz');
   if(!ex.length){if(here())$('#qz').innerHTML='<p class="text-sm text-amber-300">មិនអាចបង្កើតសន្លឹកលំហាត់បានទេ '+esc(ERR||'សូមព្យាយាមម្តងទៀត')+'</p>';else toast('មិនអាចបង្កើតសន្លឹកលំហាត់បានទេ');return}
   const id=NID();await qsLoad(k);QSETS[k].unshift({id,t:defTitle(top,'w',ex.length),d:today(),qs:ex.map(slimQ),ws:1});await qsSave(k);
-  if(here()){$('#qz').innerHTML=`<div class="text-center py-4"><p class="font-bold text-emerald-400">✅ សន្លឹកលំហាត់ ${ex.length} លំហាត់ រួចរាល់</p><div class="flex flex-wrap gap-2 justify-center mt-3"><button data-a="qsprint" data-v="${id}" class="btn"><i class="fa-solid fa-print"></i>បោះពុម្ព / PDF (មានចម្លើយទំព័រចុង)</button><button data-a="qsprint" data-v="${id}|0" class="btn btn-sec">បោះពុម្ពគ្មានចម្លើយ</button></div><p class="text-xs text-slate-400 mt-2.5">បានរក្សាទុកក្នុង «ឈុតសំណួររបស់ខ្ញុំ» — បោះពុម្ព ឬហាត់ឆ្លើយក្នុងកម្មវិធីម្តងទៀតបានគ្រប់ពេល</p></div>`;drawQS()}
+  if(here()){$('#qz').innerHTML=`<div class="text-center py-4"><p class="font-bold text-emerald-400">✅ សន្លឹកលំហាត់ ${ex.length} លំហាត់ រួចរាល់</p><div class="flex flex-wrap gap-2 justify-center mt-3"><button data-a="wsopen" data-v="${id}" class="btn"><i class="fa-solid fa-expand"></i>បើកធំ · ធ្វើលំហាត់</button><button data-a="qsprint" data-v="${id}" class="btn btn-sec"><i class="fa-solid fa-print"></i>បោះពុម្ព / PDF (មានចម្លើយទំព័រចុង)</button><button data-a="qsprint" data-v="${id}|0" class="btn btn-sec">បោះពុម្ពគ្មានចម្លើយ</button></div><p class="text-xs text-slate-400 mt-2.5">បានរក្សាទុកក្នុង «ឈុតសំណួររបស់ខ្ញុំ» — បោះពុម្ព ឬហាត់ឆ្លើយក្នុងកម្មវិធីម្តងទៀតបានគ្រប់ពេល</p></div>`;drawQS()}
   else toast('✅ សន្លឹកលំហាត់រួចរាល់ — បើកផ្ទាំង «សំណួរ» ដើម្បីបោះពុម្ព');
   if(ex.length<N)toastL('⚠ បានតែ '+ex.length+'/'+N+' លំហាត់ ('+(ERR?ERR.slice(0,70):'AI ឆ្លើយមិនគ្រប់')+') · ចុចម្តងទៀតដើម្បីបន្ថែម');
 };
@@ -2953,14 +3001,41 @@ A.mklk=async(_,b)=>{
   if(!ex.length){if(here())$('#qz').innerHTML='<p class="text-sm text-amber-300">មិនអាចបង្កើតបានទេ '+esc(ERR||'សូមព្យាយាមម្តងទៀត')+'</p>';else toast('មិនអាចបង្កើតសំណួរទំនងចេញបានទេ');return}
   const id=NID();await qsLoad(k);QSETS[k].unshift({id,t:defTitle(top,'l',ex.length),d:today(),qs:ex.map(slimQ),lk:1});await qsSave(k);
   if(here()){
-    $('#qz').innerHTML=`<div class="glass-soft p-3.5"><p class="font-bold text-sm">🔮 សំណួរទំនងចេញប្រឡង (${ex.length})</p><p class="text-xs text-slate-400 mt-0.5 mb-1">ជាការទស្សន៍ទាយរបស់ AI ពីមេរៀនរបស់អ្នក និងទម្រង់ប្រឡងបាក់ឌុប — មិនមែនការធានាថានឹងចេញពិតទេ ប្រើជាការហាត់ត្រៀម។ ចុចសំណួរដើម្បីមើលចម្លើយគំរូ។</p>${ex.map((q,i)=>`<details class="mt-2 rounded-xl bg-black/10 p-2.5"><summary class="cursor-pointer text-sm whitespace-pre-line"><b>${i+1}.</b> ${esc(fixTex(q.q))}</summary><div class="md text-sm mt-2">${md(q.ans)}</div>${q.why?`<p class="text-xs text-amber-300 mt-1.5">🔮 ${esc(q.why)}</p>`:''}</details>`).join('')}<div class="flex flex-wrap gap-2 mt-3"><button data-a="qsplay" data-v="${id}" class="btn">▶ ហាត់ឆ្លើយ</button><button data-a="qsprint" data-v="${id}" class="btn btn-sec"><i class="fa-solid fa-print"></i>បោះពុម្ព</button><button data-a="lk2c" data-v="${id}" class="btn btn-sec">🃏 ធ្វើជាប័ណ្ណ</button></div></div>`;rm($('#qz'));drawQS();
+    $('#qz').innerHTML=`<div class="glass-soft p-3.5"><p class="font-bold text-sm">🔮 សំណួរទំនងចេញប្រឡង (${ex.length})</p><p class="text-xs text-slate-400 mt-0.5 mb-1">ជាការទស្សន៍ទាយរបស់ AI ពីមេរៀនរបស់អ្នក និងទម្រង់ប្រឡងបាក់ឌុប — មិនមែនការធានាថានឹងចេញពិតទេ ប្រើជាការហាត់ត្រៀម។ ចុចសំណួរដើម្បីមើលចម្លើយគំរូ។</p>${ex.map((q,i)=>`<details class="mt-2 rounded-xl bg-black/10 p-2.5"><summary class="cursor-pointer text-sm whitespace-pre-line"><b>${i+1}.</b> ${esc(fixTex(q.q))}</summary><div class="md text-sm mt-2">${md(q.ans)}</div>${q.why?`<p class="text-xs text-amber-300 mt-1.5">🔮 ${esc(q.why)}</p>`:''}</details>`).join('')}<div class="flex flex-wrap gap-2 mt-3"><button data-a="wsopen" data-v="${id}" class="btn"><i class="fa-solid fa-expand"></i>បើកធំ · ធ្វើលំហាត់</button><button data-a="qsplay" data-v="${id}" class="btn btn-sec">▶ ហាត់ជាសំណួរ</button><button data-a="qsprint" data-v="${id}" class="btn btn-sec"><i class="fa-solid fa-print"></i>បោះពុម្ព</button><button data-a="lk2c" data-v="${id}" class="btn btn-sec">🃏 ធ្វើជាប័ណ្ណ</button></div></div>`;rm($('#qz'));drawQS();
   }else toast('✅ សំណួរទំនងចេញរួចរាល់ — បើកផ្ទាំង «សំណួរ»');
   if(ex.length<N)toastL('⚠ បានតែ '+ex.length+'/'+N+' សំណួរ ('+(ERR?ERR.slice(0,70):'AI ឆ្លើយមិនគ្រប់')+') · ចុចម្តងទៀតដើម្បីបន្ថែម');
 };
 A.lk2c=async id=>{const x=qsFind(id);if(!x)return;const d=sd(view),g=NID();d.dn={...(d.dn||{}),[g]:{t:dname(x.t)}};d.cards=[...(d.cards||[]),...x.qs.map(q=>({...cardOf(q),g,box:1,due:today()}))].slice(-1000);await save(view);toast('✅ បានបង្កើត '+x.qs.length+' ប័ណ្ណ — មើលក្នុងផ្ទាំង «ប័ណ្ណចងចាំ»')};
 function wsDoc(x,key=true){
-  const k=x.k||view,en=k=='eng',TF=TFO(k),T=(a,b)=>en?b:a,kh=n=>en?String(n):String(n).replace(/\d/g,d=>'០១២៣៤៥៦៧៨៩'[d]),qm=t=>md(String(t||'').replace(/\n/g,'  \n')),L=x.qs||[];
-  const css='<style>.ws .hd{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:14px;border:1px solid #9ca3af;border-radius:8px;padding:9px 12px;margin:6px 0 16px}.ws .hd span{flex:1;min-width:150px;border-bottom:1px dotted #6b7280;padding-bottom:14px}.ws .ex{break-inside:avoid;margin:0 0 18px}.ws .nm{font-weight:700;color:#1d4ed8}.ws .md{margin:2px 0 4px}.ws .an{font-weight:700;margin:6px 0 0}.ws .ln{border-bottom:1px solid #6b7280;height:30px}.ws .bl{display:inline-block;min-width:200px;border-bottom:1px solid #6b7280}.ws .op{display:grid;grid-template-columns:1fr 1fr;gap:2px 20px;margin:4px 0 4px}.ws .op div,.ws .mi{display:flex;gap:6px}.ws .op p,.ws .mi p{margin:0;display:inline}.ws table.mt{width:100%;border-collapse:collapse;margin:4px 0}.ws table.mt td{padding:3px 6px;vertical-align:top;width:50%}.ws .pg{page-break-before:always;break-before:page}.ws .k{margin:0 0 7px;break-inside:avoid}.ws .k .md{display:inline-block;vertical-align:top;max-width:92%}.ws .wy{font-size:12.5px;color:#4b5563}</style>';
+  const k=x.k||view,en=k=='eng',TF=TFO(k),T=(a,b)=>en?b:a,kh=n=>en?String(n):String(n).replace(/\d/g,d=>'០១២៣៤៥៦៧៨៩'[d]),qm=t=>md(String(t||'').replace(/\n/g,'  \n')),L=x.qs||[],sj=subj(k),col=sj[4]||'#2563eb';
+  // A4 portrait, fluid widths (no fixed pixel widths), nothing can run past the page edge: the same file prints correctly from a phone browser
+  const css=`<style>@page{size:A4 portrait;margin:12mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}html,body{margin:0;padding:0;max-width:none;width:auto}
+body{font-family:"Kantumruy Pro","Noto Sans Khmer",system-ui,sans-serif;background:#fff;color:#0f172a;line-height:1.7;font-size:14.5px;overflow-wrap:anywhere;word-break:normal}
+@media screen{body{max-width:820px;margin:0 auto;padding:0 14px 28px}}
+.tb{position:sticky;top:0;z-index:5;display:flex;gap:8px;align-items:center;justify-content:space-between;background:#0f172acc;backdrop-filter:blur(6px);margin:0 -14px 14px;padding:10px 14px}.tb span{color:#cbd5e1;font-size:12px}.tb button{font:inherit;font-size:13px;font-weight:600;border:0;border-radius:99px;padding:6px 16px;background:#3b82f6;color:#fff}.tb button+button{background:#334155}
+@media print{.tb{display:none}}
+.ws{--c:${col}}
+.ws .bn{background:linear-gradient(135deg,#1e3a8a,#2563eb 60%,#0ea5e9);color:#fff;border-radius:14px;padding:13px 18px;margin:0 0 12px;break-inside:avoid}
+.ws .bn .br{display:flex;justify-content:space-between;gap:8px;font-size:12px;font-weight:700;letter-spacing:.04em;opacity:.92}
+.ws .bn h1{margin:2px 0 0;font-size:22px;line-height:1.5;color:#fff;font-weight:800}.ws .bn p{margin:0;font-size:13.5px;opacity:.95}
+.ws .st{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}.ws .st span{background:rgba(255,255,255,.2);border-radius:99px;padding:0 12px;font-size:12.5px;font-weight:600}
+.ws .hd{display:grid;grid-template-columns:1fr 1fr;gap:12px 22px;border:1.5px solid #cbd5e1;border-radius:12px;padding:11px 16px;margin:0 0 16px;break-inside:avoid}
+.ws .hd div{display:flex;align-items:flex-end;gap:7px;min-width:0;font-weight:600;font-size:14px}.ws .hd b{flex:none;font-weight:700}.ws .hd i{flex:1;min-width:24px;height:1.35em;border-bottom:1.5px dotted #64748b}.ws .hd u{flex:none;text-decoration:none;color:#475569}
+.ws .ex,.ws .k{position:relative;border:1px solid #e2e8f0;border-radius:12px;padding:10px 14px 11px 20px;margin:0 0 11px;background:#fff;break-inside:avoid;overflow:hidden}
+.ws .ex::before,.ws .k::before{content:"";position:absolute;left:0;top:0;bottom:0;width:7px;background:var(--c)}.ws .k::before{background:#10b981}
+.ws .eh{display:flex;align-items:center;gap:10px;margin:0 0 3px}.ws .bx{flex:none;width:27px;height:27px;border:2px solid var(--c);background:#fff;background:color-mix(in srgb,var(--c) 16%,#fff);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;color:#0f172a;line-height:1}.ws .k .bx{border-color:#10b981;background:#d1fae5}
+.ws .nm{font-weight:800;font-size:15px;color:#0f172a}
+.ws .md{margin:0;line-height:1.85}.ws .md p{margin:2px 0}.ws .md ul,.ws .md ol{margin:3px 0;padding-left:22px}.ws .md img{max-width:100%;height:auto}.ws .md table{border-collapse:collapse;max-width:100%}.ws .md th,.ws .md td{border:1px solid #94a3b8;padding:3px 7px}
+.ws .katex{font-size:1.04em}.ws .katex-display{margin:6px 0;overflow-x:auto;overflow-y:hidden;max-width:100%}@media print{.ws .katex-display{overflow:visible}}
+.ws .an{font-weight:700;margin:8px 0 0;color:#334155}.ws .lns{break-inside:avoid;margin-top:2px}.ws .ln{border-bottom:1px solid #94a3b8;height:30px}
+.ws .bl{display:inline-block;width:55%;min-width:120px;border-bottom:1.5px dotted #64748b}
+.ws .op{display:grid;grid-template-columns:1fr 1fr;gap:2px 18px;margin:4px 0}.ws .op div,.ws .mi{display:flex;gap:6px;min-width:0}.ws .op p,.ws .mi p{margin:0;display:inline}
+.ws table.mt{width:100%;border-collapse:collapse;margin:4px 0;table-layout:fixed}.ws table.mt td{padding:3px 6px;vertical-align:top;width:50%;border:0}
+.ws .pg{break-before:page;page-break-before:always}
+.ws .kh{background:linear-gradient(135deg,#065f46,#059669);color:#fff;border-radius:14px;padding:11px 18px;margin:0 0 12px;break-inside:avoid;break-after:avoid}.ws .kh b{display:block;font-size:19px;line-height:1.5}.ws .kh span{font-size:12.5px;opacity:.92}
+.ws .k .eh{margin-bottom:1px}.ws .k .md{display:block}.ws .wy{font-size:12.5px;color:#92400e;margin-top:3px}
+.ws .ft{margin-top:16px;padding-top:8px;border-top:1px solid #e2e8f0;text-align:center;font-size:12px;color:#94a3b8;break-inside:avoid}</style>`;
   let pg='',kg='';
   L.forEach((q,i)=>{
     let body,ak;const no=i+1,why=q.why?`<div class="wy md">${qm(q.why)}</div>`:'';
@@ -2970,15 +3045,99 @@ function wsDoc(x,key=true){
       body=`<div class="md">${qm(q.q)}</div><table class="mt"><tr><td>${q.pairs.map((p,j)=>`<div class="mi"><b>${j+1}.</b>${md(p[0])}</div>`).join('')}</td><td>${ord.map((j,xx)=>`<div class="mi"><b>${KL[xx]}.</b>${md(q.pairs[j][1])}</div>`).join('')}</td></tr></table><p class="an">${T('ចម្លើយ','Answer')}៖ ${q.pairs.map((_,j)=>(j+1)+' → ____').join('&nbsp;&nbsp;&nbsp;')}</p>`;
       ak=q.pairs.map((_,j)=>(j+1)+' → '+KL[ord.indexOf(j)]).join('&nbsp;&nbsp; ');
     }
-    else if(q.ty=='short'){body=`<div class="md">${qm(q.q)}</div><p class="an">${T('ចម្លើយ','Answer')}៖</p>${'<div class="ln"></div>'.repeat(Math.max(2,Math.min(10,+q.ln||4)))}`;ak=qm(q.ans)}
+    else if(q.ty=='short'){body=`<div class="md">${qm(q.q)}</div><p class="an">${T('ចម្លើយ','Answer')}៖</p><div class="lns">${'<div class="ln"></div>'.repeat(Math.max(2,Math.min(10,+q.ln||4)))}</div>`;ak=qm(q.ans)}
     else if(q.ty=='tf'){body=`<div class="md">${qm(q.q)}</div><p class="an">${TF[0]} ☐ &nbsp;&nbsp;&nbsp; ${TF[1]} ☐</p>`;ak=esc(TF[q.answer])}
     else{body=`<div class="md">${qm(q.q)}</div><div class="op">${(q.options||[]).map((o,j)=>`<div><b>${KL[j]}.</b>${md(o)}</div>`).join('')}</div><p class="an">${T('ចម្លើយ','Answer')}៖ ______</p>`;ak=KL[q.answer]+'. '+esc(q.options[q.answer])}
-    pg+=`<div class="ex"><div class="nm">${T('លំហាត់ទី ','Exercise ')}${kh(no)}</div>${body}</div>`;
-    kg+=`<div class="k"><b>${kh(no)}.</b> <div class="md">${ak}</div>${why}</div>`;
+    pg+=`<div class="ex"><div class="eh"><span class="bx">${kh(no)}</span><span class="nm">${T('លំហាត់ទី ','Exercise ')}${kh(no)}</span></div>${body}</div>`;
+    kg+=`<div class="k"><div class="eh"><span class="bx">${kh(no)}</span><span class="nm">${T('លំហាត់ទី ','Exercise ')}${kh(no)}</span></div><div class="md">${ak}</div>${why}</div>`;
   });
-  return css+`<div class="ws"><div class="hd"><span>${T('ឈ្មោះ','Name')}៖</span><span>${T('ថ្នាក់','Class')}៖ ${esc(CLS()||'')}</span><span>${T('ថ្ងៃទី','Date')}៖</span><span>${T('ពិន្ទុ','Score')}៖ &nbsp; / ${kh(L.length)}</span></div>${pg}${key?`<div class="pg"></div><h3>${T('ចម្លើយគំរូ','Answer key')} · ${esc(x.t||'')}</h3>${kg}`:''}</div>`;
+  const bn=`<div class="bn"><div class="br"><span>📚 NGS-HUB</span><span>${esc(kd(today()))}</span></div><h1>${esc(x.t||T('សន្លឹកលំហាត់','Worksheet'))}</h1><p>${esc(sj[1])}${CLS()?' · '+T('ថ្នាក់ ','Class ')+esc(CLS()):''}</p><div class="st"><span>${kh(L.length)} ${T('លំហាត់','exercises')}</span></div></div>`;
+  const hd=`<div class="hd"><div><b>${T('ឈ្មោះ','Name')}៖</b><i></i></div><div><b>${T('ថ្នាក់','Class')}៖</b>${CLS()?'<u>'+esc(CLS())+'</u>':''}<i></i></div><div><b>${T('ថ្ងៃទី','Date')}៖</b><i></i></div><div><b>${T('ពិន្ទុ','Score')}៖</b><i></i><u>/ ${kh(L.length)}</u></div></div>`;
+  const tbar=`<div class="tb"><span>${T('ជ្រើស «រក្សាទុកជា PDF» ក្នុងផ្ទាំងបោះពុម្ព','Choose “Save as PDF” in the print dialog')}</span><div><button onclick="print()">📄 PDF</button> <button onclick="close()">✕ ${T('បិទ','Close')}</button></div></div>`;
+  return css+tbar+`<div class="ws">${bn}${hd}${pg}${key?`<div class="pg"></div><div class="kh"><b>${T('ចម្លើយគំរូ','Answer key')}</b><span>${esc(x.t||'')}</span></div>${kg}`:''}<div class="ft">📚 NGS-HUB · ${esc(location.origin+location.pathname)}</div></div>`;
 }
-A.qsprint=v=>{const [id,no]=String(v).split('|'),x=qsFind(id);if(!x)return;printDoc(subj(view)[1]+' · '+x.t,wsDoc({...x,k:view},no!=='0'))};
+A.qsprint=v=>{const [id,no]=String(v).split('|'),x=qsFind(id);if(!x)return;printDoc(subj(view)[1]+' · '+x.t,wsDoc({...x,k:view},no!=='0'),null,true)};
+// ---------- FULL-SCREEN WORKSHEET: read it big, write the answers on the screen, let AI check them, print when needed ----------
+let WSV=null; // {k,id,x,a:[typed answers],key:0|1,busy:{}}
+const wsm=t=>md(String(t||'').replace(/\n/g,'  \n'));
+const wsKey=W=>'wsa:'+W.k+':'+W.id;
+const wsLoadA=W=>{try{const a=JSON.parse(localStorage.getItem(wsKey(W))||'[]');return Array.isArray(a)?a.map(v=>typeof v=='string'?v:''):[]}catch(e){return[]}};
+const wsSaveA=W=>{try{W.a.some(v=>v&&v.trim())?localStorage.setItem(wsKey(W),JSON.stringify(W.a)):localStorage.removeItem(wsKey(W))}catch(e){}};
+const wsKh=(W,n)=>W.k=='eng'?String(n):String(n).replace(/\d/g,d=>'០១២៣៤៥៦៧៨៩'[d]);
+const wsT=(W,a,b)=>W.k=='eng'?b:a;
+function wsAns(W,q){ // the model answer of any kind of question as markdown
+  if(q.ty=='tf')return TFO(W.k)[q.answer]||'';
+  if(q.ty=='match')return (q.pairs||[]).map((p,j)=>(j+1)+'. '+p[0]+' → '+p[1]).join('\n');
+  if(q.ty=='fill'||q.ty=='short')return q.ans||'';
+  return (q.options&&q.answer!=null?KL[q.answer]+'. '+(q.options[q.answer]||''):'');
+}
+function wsQ(q){ // the question text plus whatever the kind of question needs to be answerable
+  let t=q.q||'';
+  if(q.ty=='match')t+='\n'+(q.pairs||[]).map((p,j)=>(j+1)+'. '+p[0]).join('\n')+'\n'+shuf((q.pairs||[]).map(p=>p[1])).map((r,j)=>KL[j]+'. '+r).join('\n');
+  else if(!q.ty||q.ty=='mcq')t+='\n'+(q.options||[]).map((o,j)=>KL[j]+'. '+o).join('\n');
+  return t;
+}
+const wsCard=(W,i)=>{
+  const q=W.x.qs[i],T=(a,b)=>wsT(W,a,b),n=wsKh(W,i+1),ans=wsAns(W,q),done=!!(W.a[i]||'').trim();
+  return `<section class="glass wcd" id="wsc${i}"><div class="wh"><span class="wn">${n}</span><b>${T('លំហាត់ទី ','Exercise ')}${n}</b><span id="wsd${i}" class="text-xs text-emerald-400${done?'':' hide'}">✓ ${T('បានឆ្លើយ','Answered')}</span></div>
+  <div class="md wq">${wsm(wsQ(q))}</div>
+  <textarea class="inp wa" id="wsa${i}" data-i="${i}" rows="4" aria-label="${T('ចម្លើយរបស់អ្នក','Your answer')} ${n}" placeholder="${T('សរសេរចម្លើយនៅទីនេះ…','Write your answer here…')}">${esc(W.a[i]||'')}</textarea>
+  <div class="wr" style="margin-top:.65rem"><button data-w="chk" data-v="${i}" class="btn" style="min-height:42px"><i class="fa-solid fa-wand-magic-sparkles"></i>${T('AI ពិនិត្យចម្លើយ','AI check')}</button><button data-w="ans" data-v="${i}" class="btn btn-sec" style="min-height:42px"><i class="fa-solid fa-eye"></i>${T('ចម្លើយគំរូ','Model answer')}</button></div>
+  <div id="wsf${i}" class="wf hide" role="status"></div>
+  <div id="wsk${i}" class="wk hide"><div class="md wq">${wsm(ans)}</div>${q.why?`<div class="md text-xs text-amber-300 mt-1.5">🔮 ${wsm(q.why)}</div>`:''}</div></section>`;
+};
+function wsProg(){
+  const W=WSV;if(!W)return;const n=W.x.qs.length,d=W.a.slice(0,n).filter(v=>v&&v.trim()).length;
+  const e=$('#wsv-pg');if(e)e.textContent=wsT(W,'បានឆ្លើយ ','Answered ')+wsKh(W,d)+'/'+wsKh(W,n);
+  const b=$('#wsv .wbar i');if(b)b.style.width=Math.round(d/Math.max(1,n)*100)+'%';
+}
+function wsvClose(pop){
+  const o=$('#wsv');if(!o)return;clearTimeout(WSV?.t);if(WSV)wsSaveA(WSV);o.remove();WSV=null;
+  if(!pop&&history.state&&history.state.wsv){try{history.back()}catch(e){}}
+}
+addEventListener('keydown',e=>{if(e.key=='Escape'&&WSV&&!$('#fv')&&!$('#hed'))wsvClose()});
+addEventListener('popstate',()=>{if($('#wsv'))wsvClose(true)});
+A.wsopen=id=>{
+  const x=qsFind(id);if(!x||$('#wsv'))return;
+  const W=WSV={k:view,id,x,key:0,busy:{},t:0};W.a=wsLoadA(W);
+  const o=document.createElement('div');o.id='wsv';o.className='ovbg';
+  o.setAttribute('role','dialog');o.setAttribute('aria-modal','true');o.setAttribute('aria-label',x.t);document.body.appendChild(o);
+  o.onclick=e=>{const b=e.target.closest('[data-w]');if(b)wsAct(b.dataset.w,b.dataset.v,b)};
+  o.oninput=e=>{const t=e.target;if(!t.matches||!t.matches('textarea.wa'))return;const i=+t.dataset.i;W.a[i]=t.value;t.style.height='auto';t.style.height=Math.min(t.scrollHeight+4,window.innerHeight*.6)+'px';$('#wsd'+i)?.classList.toggle('hide',!t.value.trim());wsProg();clearTimeout(W.t);W.t=setTimeout(()=>wsSaveA(W),400)};
+  const n=x.qs.length,T=(a,b)=>wsT(W,a,b);
+  o.innerHTML=`<div class="wtop"><button data-w="close" class="wib" aria-label="${T('បិទ','Close')}"><i class="fa-solid fa-xmark"></i></button><div class="wt"><b>${esc(x.t)}</b><span id="wsv-pg" class="text-xs text-slate-400"></span></div><button data-w="key" id="wsv-key" class="wib" aria-label="${T('បង្ហាញ/លាក់ចម្លើយគំរូទាំងអស់','Show or hide all model answers')}" aria-pressed="false"><i class="fa-solid fa-key"></i></button><button data-w="print" data-v="1" class="wib" aria-label="${T('បោះពុម្ព / រក្សាទុកជា PDF','Print / save as PDF')}"><i class="fa-solid fa-print"></i></button></div><div class="wbar"><i></i></div>
+  <div id="wsv-b" class="wb"><div class="wi">
+    ${x.qs.map((_,i)=>wsCard(W,i)).join('')}
+    <div class="glass-soft wfoot text-center"><p class="text-xs text-slate-400">${T('ចម្លើយរបស់អ្នកត្រូវបានរក្សាទុកក្នុងឧបករណ៍នេះដោយស្វ័យប្រវត្តិ','Your answers are saved on this device automatically')}</p><div class="wc"><button data-w="print" data-v="1" class="btn"><i class="fa-solid fa-print"></i>${T('បោះពុម្ព / PDF (មានចម្លើយ)','Print / PDF (with answers)')}</button><button data-w="print" data-v="0" class="btn btn-sec">${T('គ្មានចម្លើយ','No answers')}</button><button data-w="quiz" class="btn btn-sec"><i class="fa-solid fa-play"></i>${T('ហាត់ជាសំណួរ','Practise as quiz')}</button><button data-w="clear" class="btn btn-sec"><i class="fa-solid fa-eraser"></i>${T('លុបចម្លើយ','Clear answers')}</button></div></div>
+  </div></div>`;
+  rm($('#wsv-b'));wsProg();
+  o.querySelectorAll('textarea.wa').forEach(t=>{if(t.value){t.style.height='auto';t.style.height=Math.min(t.scrollHeight+4,window.innerHeight*.6)+'px'}});
+  try{history.pushState({wsv:1},'')}catch(e){}
+};
+async function wsAct(a,v,b){
+  const W=WSV;if(!W)return;const T=(x,y)=>wsT(W,x,y);
+  if(a=='close')return wsvClose();
+  if(a=='print'){wsSaveA(W);return A.qsprint(W.id+'|'+(v=='0'?'0':'1'))}
+  if(a=='quiz'){const id=W.id;wsvClose();return A.qsplay(id)}
+  if(a=='clear'){if(!W.a.some(x=>x&&x.trim())||!confirm(T('លុបចម្លើយទាំងអស់ដែលបានសរសេរ?','Clear all the answers you wrote?')))return;W.a=[];wsSaveA(W);W.x.qs.forEach((_,i)=>{const t=$('#wsa'+i);if(t){t.value='';t.style.height=''}$('#wsd'+i)?.classList.add('hide');$('#wsf'+i)?.classList.add('hide')});wsProg();return}
+  if(a=='key'){
+    W.key=W.key?0:1;$('#wsv-key')?.classList.toggle('on',!!W.key);$('#wsv-key')?.setAttribute('aria-pressed',String(!!W.key));
+    W.x.qs.forEach((_,i)=>$('#wsk'+i)?.classList.toggle('hide',!W.key));return;
+  }
+  const i=+v,q=W.x.qs[i];if(!q)return;
+  if(a=='ans'){const e=$('#wsk'+i);if(!e)return;e.classList.toggle('hide');if(!e.classList.contains('hide'))e.scrollIntoView({block:'nearest',behavior:'smooth'});return}
+  if(a=='chk'){
+    const ans=(W.a[i]||'').trim(),f=$('#wsf'+i);if(!f)return;
+    if(!ans){toast(T('សូមសរសេរចម្លើយសិន','Write your answer first'));$('#wsa'+i)?.focus();return}
+    if(W.busy[i])return;if(needNet())return;
+    W.busy[i]=1;b.disabled=true;const lb=b.innerHTML;b.innerHTML='<i class="fa-solid fa-spinner fa-spin"></i>'+T('AI កំពុងពិនិត្យ…','Checking…');
+    let g=null;try{g=await gradeShort(W.k,{q:q.q,ans:wsAns(W,q),why:q.why},ans)}catch(e){}
+    W.busy[i]=0;if(WSV!==W||!$('#wsv'))return;b.disabled=false;b.innerHTML=lb;
+    f.className='wf '+(g?g.ok?'ok':'no':'nt');
+    f.innerHTML=g?`<b>${g.ok?'✅ '+T('ត្រឹមត្រូវ','Correct'):'⚠ '+T('មិនទាន់ត្រឹមត្រូវទាំងស្រុង','Not quite there yet')}</b><div class="md mt-1">${wsm(g.fb)}</div>${g.ok?'':`<p class="text-xs text-slate-400 mt-1.5">${T('សាកល្បងកែចម្លើយ ឬចុច «ចម្លើយគំរូ» ដើម្បីប្រៀបធៀប','Revise your answer, or tap “Model answer” to compare')}</p>`}`:'<b>'+T('AI ពិនិត្យមិនបាន','AI could not check this')+'</b><div class="mt-1">'+T('សូមប្រៀបធៀបជាមួយចម្លើយគំរូដោយខ្លួនឯង។','Compare with the model answer yourself.')+'</div>';
+    rm(f);f.classList.remove('hide');f.scrollIntoView({block:'nearest',behavior:'smooth'});
+  }
+}
 const deckItems=(k,g)=>(sd(k).cards||[]).filter(c=>(c.g||'')==g).map(c=>({f:c.f,b:c.b}));
 const reopenCards=()=>$('#pane details')?.setAttribute('open','');
 A.cdren=async g=>{const d=sd(view),cur=(d.dn||{})[g];if(!cur)return;const n=dname(prompt('ឈ្មោះថ្មីនៃឈុតប័ណ្ណ',cur.t));if(!n)return;cur.t=n;await save(view);if(cur.sh)shPut('c',view,n,deckItems(view,g),cur,true);cards();reopenCards()};
